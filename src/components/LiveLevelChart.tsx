@@ -15,8 +15,14 @@ export function getCandlePoc(c: Candle): number {
 
 export interface ProjectedSignalInfo {
   direction: 'CALL' | 'PUT' | 'NEUTRO';
-  confidence?: number;
-  strategyName?: string;
+  confidence: number;
+  strategyName: string;
+  atrVal?: number;
+  atrPips?: number;
+  targetPrice?: number;
+  entryPrice?: number;
+  reason?: string;
+  remainingSeconds?: number;
 }
 
 interface LiveLevelChartProps {
@@ -41,10 +47,10 @@ export const LiveLevelChart: React.FC<LiveLevelChartProps> = ({
   projectedSignal,
 }) => {
   const chartWidth = 900;
-  const paddingRight = 95;
+  const paddingRight = 100;
   const paddingLeft = 12;
-  const paddingTop = 25;
-  const paddingBottom = 25;
+  const paddingTop = 26;
+  const paddingBottom = 26;
 
   // Nível de Zoom: padrão em 10 velas para que fiquem grandes e nítidas
   const [zoomLevel, setZoomLevel] = useState<number>(10);
@@ -57,60 +63,74 @@ export const LiveLevelChart: React.FC<LiveLevelChartProps> = ({
     return candles && candles.length > 0 ? candles.slice(-zoomLevel) : [];
   }, [candles, zoomLevel]);
 
-  // Cálculo da Próxima Vela Prevista pela IA (Ghost Candle / Vela Preditiva)
-  const { projectedCandle, projDirection, projConfidence } = useMemo(() => {
+  const decimals = asset.pipDecimals || (asset.category === 'CRYPTO' ? 2 : 5);
+
+  // Motor Quantitativo de Projeção Institucional da Próxima Vela
+  const { projectedCandle, projDirection, projConfidence, projStrategy, projReason, targetPrice } = useMemo(() => {
     if (!visibleCandles || visibleCandles.length === 0) {
-      return { projectedCandle: null, projDirection: 'NEUTRO' as const, projConfidence: 50 };
+      return {
+        projectedCandle: null,
+        projDirection: 'NEUTRO' as const,
+        projConfidence: 50,
+        projStrategy: 'Aguardando Dados',
+        projReason: 'Sem histórico de velas',
+        targetPrice: currentPrice,
+      };
     }
 
     const lastCandle = visibleCandles[visibleCandles.length - 1];
     const open = Number.isFinite(currentPrice) && currentPrice > 0 ? currentPrice : lastCandle.close;
+    const lastPoc = getCandlePoc(lastCandle);
 
-    // Volatilidade real com base na média das últimas 5 velas
-    const recent = visibleCandles.slice(-5);
-    const avgBody = Math.max(
+    // Volatilidade Real: usa ATR oficial ou média móvel de amplitude das últimas 10 velas
+    const recent = visibleCandles.slice(-10);
+    const calculatedAtr = Math.max(
       0.0001,
-      recent.reduce((acc, c) => acc + Math.abs(c.close - c.open), 0) / recent.length
+      recent.reduce((acc, c) => acc + Math.max(c.high - c.low, Math.abs(c.close - c.open)), 0) / recent.length
     );
-    const avgRange = Math.max(
-      avgBody * 1.35,
-      recent.reduce((acc, c) => acc + (c.high - c.low), 0) / recent.length
-    );
-    const avgWick = (avgRange - avgBody) / 2;
+    const atr = projectedSignal?.atrVal && projectedSignal.atrVal > 0 ? projectedSignal.atrVal : calculatedAtr;
 
-    // Determina a direção prevista (prioriza sinal de IA ou confluência dos indicadores)
-    let dir: 'CALL' | 'PUT' | 'NEUTRO' = projectedSignal?.direction || 'NEUTRO';
-    let conf = projectedSignal?.confidence || 65;
-
-    if (dir === 'NEUTRO') {
-      const bullCount = recent.filter((c) => c.close >= c.open).length;
-      if (bullCount >= 3) {
-        dir = 'CALL';
-        conf = 62 + bullCount * 5;
-      } else if (bullCount <= 1) {
-        dir = 'PUT';
-        conf = 62 + (5 - bullCount) * 5;
-      } else {
-        dir = lastCandle.close >= lastCandle.open ? 'CALL' : 'PUT';
-        conf = 60;
-      }
-    }
+    const dir = projectedSignal?.direction || 'NEUTRO';
+    const conf = projectedSignal?.confidence || 50;
+    const strat = projectedSignal?.strategyName || (dir === 'NEUTRO' ? 'Compressão de Volatilidade' : 'Fluxo Institucional');
+    const reason = projectedSignal?.reason || (dir === 'NEUTRO' ? 'Mercado sem gatilho de alta convicção' : 'Confluência Técnica e Order Flow');
 
     let close: number;
     let high: number;
     let low: number;
+    let target: number;
 
     if (dir === 'CALL') {
-      close = open + avgBody;
-      high = close + avgWick;
-      low = open - avgWick * 0.4;
+      // Projeção Institucional de Compra (CALL):
+      // 1. Pavio de Retração inferior testa a POC da vela anterior (Pullback Institucional de Liquidez)
+      low = Math.min(open, lastPoc, open - atr * 0.22);
+      // 2. Alvo de Expansão (corpo sólido)
+      close = open + atr * 0.82;
+      // 3. Pavio superior de teste de liquidez no Topo
+      high = close + atr * 0.25;
+      target = projectedSignal?.targetPrice || close;
+    } else if (dir === 'PUT') {
+      // Projeção Institucional de Venda (PUT):
+      // 1. Pavio de Retração superior testa a POC da vela anterior (Pullback Institucional de Liquidez)
+      high = Math.max(open, lastPoc, open + atr * 0.22);
+      // 2. Alvo de Expansão (corpo sólido)
+      close = open - atr * 0.82;
+      // 3. Pavio inferior de teste de liquidez no Fundo
+      low = close - atr * 0.25;
+      target = projectedSignal?.targetPrice || close;
     } else {
-      close = open - avgBody;
-      low = close - avgWick;
-      high = open + avgWick * 0.4;
+      // Mercado Neutro / Consolidação: Projeta zona de compressão (Doji institucional de volatilidade esperada)
+      high = open + atr * 0.45;
+      low = open - atr * 0.45;
+      close = open;
+      target = open;
     }
 
-    const poc = Math.max(low, Math.min(high, (high + low + 2 * close) / 4));
+    const poc = dir === 'CALL'
+      ? open + (close - open) * 0.65
+      : dir === 'PUT'
+        ? open - (open - close) * 0.65
+        : open;
 
     return {
       projectedCandle: {
@@ -122,7 +142,10 @@ export const LiveLevelChart: React.FC<LiveLevelChartProps> = ({
         poc,
       },
       projDirection: dir,
-      projConfidence: Math.min(95, Math.max(55, conf)),
+      projConfidence: conf,
+      projStrategy: strat,
+      projReason: reason,
+      targetPrice: target,
     };
   }, [visibleCandles, currentPrice, projectedSignal]);
 
@@ -180,14 +203,12 @@ export const LiveLevelChart: React.FC<LiveLevelChartProps> = ({
   // Espaçamento com coluna reservada para a próxima vela prevista
   const totalSlots = showProjection && projectedCandle ? visibleCandles.length + 1 : visibleCandles.length;
   const candleSpacing = (chartWidth - paddingLeft - paddingRight) / Math.max(totalSlots, 1);
-  // Largura proporcional do corpo (72% do espaçamento para manter espaço entre velas)
   const candleBodyWidth = Math.max(12, candleSpacing * 0.72);
-
-  const decimals = asset.pipDecimals || (asset.category === 'CRYPTO' ? 2 : 5);
 
   const currentY = getY(currentPrice);
   const rY = getY(resistance);
   const sY = getY(support);
+  const targetY = targetPrice ? getY(targetPrice) : null;
 
   const isResistanceVisible = resistance >= minPrice && resistance <= maxPrice;
   const isSupportVisible = support >= minPrice && support <= maxPrice;
@@ -213,7 +234,7 @@ export const LiveLevelChart: React.FC<LiveLevelChartProps> = ({
           </span>
         </div>
 
-        {/* Botão Alternador da Próxima Vela Prevista pela IA */}
+        {/* Botão Alternador da Projeção Institucional da Próxima Vela */}
         <button
           type="button"
           onClick={() => setShowProjection((prev) => !prev)}
@@ -221,13 +242,31 @@ export const LiveLevelChart: React.FC<LiveLevelChartProps> = ({
             showProjection
               ? projDirection === 'CALL'
                 ? 'bg-emerald-950/80 text-emerald-300 border-emerald-500/70 shadow-[0_0_10px_rgba(16,185,129,0.3)]'
-                : 'bg-rose-950/80 text-rose-300 border-rose-500/70 shadow-[0_0_10px_rgba(244,63,94,0.3)]'
+                : projDirection === 'PUT'
+                  ? 'bg-rose-950/80 text-rose-300 border-rose-500/70 shadow-[0_0_10px_rgba(244,63,94,0.3)]'
+                  : 'bg-amber-950/60 text-amber-300 border-amber-600/60'
               : 'bg-neutral-900 text-neutral-400 border-neutral-800 hover:text-white'
           }`}
-          title="Ativar/Desativar desenho preditivo da próxima vela da IA"
+          title="Ativar/Desativar projeção profissional da próxima vela da IA"
         >
-          <span className={`w-2 h-2 rounded-full ${showProjection ? (projDirection === 'CALL' ? 'bg-emerald-400 animate-pulse' : 'bg-rose-400 animate-pulse') : 'bg-neutral-600'}`} />
-          <span>🔮 Próxima Vela IA: {showProjection ? `${projDirection} (${projConfidence}%)` : 'DESATIVADA'}</span>
+          <span
+            className={`w-2 h-2 rounded-full ${
+              showProjection
+                ? projDirection === 'CALL'
+                  ? 'bg-emerald-400 animate-pulse'
+                  : projDirection === 'PUT'
+                    ? 'bg-rose-400 animate-pulse'
+                    : 'bg-amber-400'
+                : 'bg-neutral-600'
+            }`}
+          />
+          <span>
+            {showProjection
+              ? projDirection === 'NEUTRO'
+                ? '⚖️ PROJEÇÃO: COMPRESSÃO (NEUTRO)'
+                : `🔮 PROJEÇÃO IA: ${projDirection} (${projConfidence}%)`
+              : '🔮 PROJEÇÃO IA: DESATIVADA'}
+          </span>
         </button>
 
         {/* Controles de Zoom */}
@@ -281,7 +320,36 @@ export const LiveLevelChart: React.FC<LiveLevelChartProps> = ({
         </div>
       </div>
 
-      {/* Barra de Inspeção da Vela em Foco / Hover */}
+      {/* Faixa Profissional de Detalhe da Projeção IA */}
+      {showProjection && (
+        <div className="px-3.5 py-1 bg-gradient-to-r from-neutral-950 via-neutral-900/90 to-neutral-950 border-b border-neutral-800/80 text-[9px] flex flex-wrap items-center justify-between text-neutral-300">
+          <div className="flex items-center gap-2">
+            <span className="text-neutral-400">ESTRATÉGIA:</span>
+            <span className="text-cyan-300 font-bold">{projStrategy}</span>
+            <span className="text-neutral-600">|</span>
+            <span className="text-neutral-400">GATILHO:</span>
+            <span className="text-neutral-200">{projReason}</span>
+          </div>
+
+          <div className="flex items-center gap-3">
+            {projDirection !== 'NEUTRO' && targetPrice && (
+              <div className="flex items-center gap-1">
+                <span className="text-neutral-400">ALVO ESPERADO:</span>
+                <span className={`font-mono font-bold ${projDirection === 'CALL' ? 'text-emerald-400' : 'text-rose-400'}`}>
+                  {targetPrice.toFixed(decimals)}
+                </span>
+              </div>
+            )}
+            {typeof projectedSignal?.remainingSeconds === 'number' && (
+              <span className="px-1.5 py-0.2 rounded bg-neutral-800 text-neutral-400 font-mono">
+                Virada em: {projectedSignal.remainingSeconds}s
+              </span>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Barra de Inspeção da Vela em Hover */}
       {hoveredCandle && hoveredPoc !== null && (
         <div className="px-3.5 py-1 bg-neutral-900/90 border-b border-neutral-800 text-[9px] flex items-center justify-between text-neutral-300">
           <div className="flex items-center gap-2">
@@ -302,7 +370,7 @@ export const LiveLevelChart: React.FC<LiveLevelChartProps> = ({
         </div>
       )}
 
-      {/* SVG Canvas com Velas Japonesas, POC Oficial e Vela Prevista pela IA */}
+      {/* SVG Canvas com Velas Japonesas, POC Oficial e Vela Prevista Profissional */}
       <div className="relative w-full">
         <svg
           viewBox={`0 0 ${chartWidth} ${height}`}
@@ -500,10 +568,9 @@ export const LiveLevelChart: React.FC<LiveLevelChartProps> = ({
                 />
 
                 {/* 🟡 POC (Ponto de Controle) Desenhado na Vela:
-                    Barra horizontal dourada atravessando o corpo da vela sem sobrepor caixas de texto */}
+                    Barra horizontal dourada atravessando o corpo da vela */}
                 {Number.isFinite(yPoc) && (
                   <g>
-                    {/* Linha da POC na vela */}
                     <line
                       x1={xCenter - (candleBodyWidth * 1.1) / 2}
                       y1={yPoc}
@@ -514,7 +581,6 @@ export const LiveLevelChart: React.FC<LiveLevelChartProps> = ({
                       strokeLinecap="round"
                       className="drop-shadow-[0_0_6px_rgba(251,191,36,0.9)]"
                     />
-                    {/* Ponto focal central branco */}
                     <circle
                       cx={xCenter}
                       cy={yPoc}
@@ -529,7 +595,7 @@ export const LiveLevelChart: React.FC<LiveLevelChartProps> = ({
             );
           })}
 
-          {/* 🔮 DESENHO DA PRÓXIMA VELA PREVISTA PELA IA (GHOST CANDLE HOLOGRÁFICA) */}
+          {/* 🔮 PROJEÇÃO QUANTITATIVA PROFISSIONAL DA PRÓXIMA VELA (GHOST CANDLE INSTITUCIONAL) */}
           {showProjection && projectedCandle && (() => {
             const xProj = paddingLeft + visibleCandles.length * candleSpacing + candleSpacing / 2;
             const yProjOpen = getY(projectedCandle.open);
@@ -537,16 +603,19 @@ export const LiveLevelChart: React.FC<LiveLevelChartProps> = ({
             const yProjHigh = getY(projectedCandle.high);
             const yProjLow = getY(projectedCandle.low);
             const yProjPoc = getY(projectedCandle.poc);
-            const isBullish = projDirection === 'CALL';
+            const isCall = projDirection === 'CALL';
+            const isPut = projDirection === 'PUT';
+            const isNeutral = projDirection === 'NEUTRO';
+
             const topProjBody = Math.min(yProjOpen, yProjClose);
             const projBodyHeight = Math.max(3, Math.abs(yProjClose - yProjOpen));
 
-            const projColor = isBullish ? '#10b981' : '#f43f5e';
-            const projFill = isBullish ? '#089981' : '#f23645';
+            const projBorder = isCall ? '#10b981' : isPut ? '#f43f5e' : '#a3a3a3';
+            const projFill = isCall ? '#089981' : isPut ? '#f23645' : '#525252';
 
             return (
               <g className="transition-all duration-300">
-                {/* Linha Divisória Temporal (Presente vs Futuro) */}
+                {/* Linha Divisória Temporal Pontilhada (Presente vs Futuro) */}
                 <line
                   x1={xProj - candleSpacing / 2}
                   y1={paddingTop}
@@ -555,86 +624,88 @@ export const LiveLevelChart: React.FC<LiveLevelChartProps> = ({
                   stroke="#38bdf8"
                   strokeWidth="1.2"
                   strokeDasharray="4 3"
-                  opacity="0.5"
+                  opacity="0.4"
                 />
 
-                {/* Coluna de Foco da Próxima Vela */}
+                {/* Coluna Futurista Sutil de Projeção */}
                 <rect
                   x={xProj - candleSpacing / 2}
                   y={paddingTop}
                   width={candleSpacing}
                   height={height - paddingTop - paddingBottom}
-                  fill={isBullish ? '#10b981' : '#f43f5e'}
-                  opacity="0.04"
+                  fill={isCall ? '#10b981' : isPut ? '#f43f5e' : '#737373'}
+                  opacity="0.03"
                 />
 
-                {/* Badge de Próxima Vela IA no Topo */}
+                {/* Badge Institucional Superior na Próxima Vela */}
                 <g>
                   <rect
-                    x={xProj - 34}
-                    y={paddingTop - 1}
-                    width={68}
-                    height={15}
-                    fill={isBullish ? '#064e3b' : '#881337'}
-                    stroke={projColor}
+                    x={xProj - 38}
+                    y={paddingTop - 2}
+                    width={76}
+                    height={16}
+                    fill={isCall ? '#064e3b' : isPut ? '#881337' : '#262626'}
+                    stroke={projBorder}
                     strokeWidth="1"
-                    rx="3.5"
+                    rx="4"
                     className="drop-shadow-[0_0_8px_rgba(0,0,0,0.8)]"
                   />
                   <text
                     x={xProj}
-                    y={paddingTop + 10}
-                    fill={isBullish ? '#6ee7b7' : '#fda4af'}
+                    y={paddingTop + 9.5}
+                    fill={isCall ? '#6ee7b7' : isPut ? '#fda4af' : '#d4d4d4'}
                     fontSize="7.5"
                     fontWeight="900"
                     textAnchor="middle"
                     fontFamily="JetBrains Mono, monospace"
                   >
-                    {isBullish ? `▲ CALL ${projConfidence}%` : `▼ PUT ${projConfidence}%`}
+                    {isNeutral ? '⚖️ COMPRESSÃO' : isCall ? `▲ CALL ${projConfidence}%` : `▼ PUT ${projConfidence}%`}
                   </text>
                 </g>
 
-                {/* Pavio Tracejado Holográfico */}
+                {/* Pavio Tracejado de Retração e Expansão */}
                 <line
                   x1={xProj}
                   y1={yProjHigh}
                   x2={xProj}
                   y2={yProjLow}
-                  stroke={projColor}
+                  stroke={projBorder}
                   strokeWidth="1.8"
                   strokeDasharray="3 2"
-                  opacity="0.85"
+                  opacity="0.8"
                 />
 
-                {/* Corpo da Vela Prevista (Translúcido com Borda Tracejada e Efeito Neon) */}
+                {/* Corpo da Vela Projetada (Translúcido com Borda Tracejada e Efeito Neon) */}
                 <rect
                   x={xProj - candleBodyWidth / 2}
                   y={topProjBody}
                   width={candleBodyWidth}
                   height={projBodyHeight}
                   fill={projFill}
-                  fillOpacity="0.25"
-                  stroke={projColor}
+                  fillOpacity="0.22"
+                  stroke={projBorder}
                   strokeWidth="1.8"
                   strokeDasharray="4 2"
                   rx="2"
-                  className={isBullish ? 'drop-shadow-[0_0_12px_rgba(16,185,129,0.5)]' : 'drop-shadow-[0_0_12px_rgba(244,63,94,0.5)]'}
+                  className={isCall ? 'drop-shadow-[0_0_12px_rgba(16,185,129,0.4)]' : isPut ? 'drop-shadow-[0_0_12px_rgba(244,63,94,0.4)]' : ''}
                 />
 
-                {/* Seta Holográfica de Direção no Centro da Vela */}
-                <text
-                  x={xProj}
-                  y={topProjBody + projBodyHeight / 2 + 3.5}
-                  fill={isBullish ? '#a7f3d0' : '#fecdd3'}
-                  fontSize="10"
-                  fontWeight="900"
-                  textAnchor="middle"
-                  opacity="0.9"
-                >
-                  {isBullish ? '▲' : '▼'}
-                </text>
+                {/* Seta Direcional no Centro da Vela */}
+                {!isNeutral && (
+                  <text
+                    x={xProj}
+                    y={topProjBody + projBodyHeight / 2 + 3.5}
+                    fill={isCall ? '#a7f3d0' : '#fecdd3'}
+                    fontSize="10"
+                    fontWeight="900"
+                    textAnchor="middle"
+                    opacity="0.85"
+                  >
+                    {isCall ? '▲' : '▼'}
+                  </text>
+                )}
 
-                {/* 🟡 POC Previsto na Vela Futura */}
+                {/* 🟡 POC Previsto na Vela Futura com Alinhamento */}
                 {Number.isFinite(yProjPoc) && (
                   <g>
                     <line
@@ -676,6 +747,42 @@ export const LiveLevelChart: React.FC<LiveLevelChartProps> = ({
                       fontFamily="JetBrains Mono, monospace"
                     >
                       POC IA
+                    </text>
+                  </g>
+                )}
+
+                {/* 🎯 LINHA GUIA DE ALVO TÉCNICO NA RÉGUA LATERAL */}
+                {Number.isFinite(targetY) && !isNeutral && (
+                  <g className="transition-all duration-200">
+                    <line
+                      x1={xProj}
+                      y1={targetY}
+                      x2={chartWidth - paddingRight}
+                      y2={targetY}
+                      stroke={isCall ? '#10b981' : '#f43f5e'}
+                      strokeWidth="1.2"
+                      strokeDasharray="3 2"
+                      opacity="0.75"
+                    />
+                    <rect
+                      x={chartWidth - paddingRight + 2}
+                      y={targetY - 9}
+                      width={paddingRight - 4}
+                      height={18}
+                      fill={isCall ? '#064e3b' : '#881337'}
+                      stroke={isCall ? '#10b981' : '#f43f5e'}
+                      strokeWidth="1"
+                      rx="3"
+                    />
+                    <text
+                      x={chartWidth - paddingRight + 5}
+                      y={targetY + 3.5}
+                      fill="#ffffff"
+                      fontSize="8"
+                      fontWeight="900"
+                      fontFamily="JetBrains Mono, monospace"
+                    >
+                      🎯 {targetPrice?.toFixed(decimals)}
                     </text>
                   </g>
                 )}

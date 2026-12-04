@@ -56,6 +56,7 @@ import {
   Crosshair,
   Target,
   Cpu,
+  GripVertical,
 } from 'lucide-react';
 import { notificationService } from '../services/notificationService';
 import {
@@ -477,9 +478,68 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
     };
   }, [isDragging, position]);
 
-  // HUD Tabs: 'sinal', 'indicadores', 'grafico' e 'voz'
-  const [activeTab, setActiveTab] = useState<'sinal' | 'indicadores' | 'grafico' | 'voz'>('sinal');
+  // HUD Tabs: 'sinal', 'indicadores', 'grafico', 'voz' e 'config'
+  const [activeTab, setActiveTab] = useState<'sinal' | 'indicadores' | 'grafico' | 'voz' | 'config'>('sinal');
   const [chartViewMode, setChartViewMode] = useState<'POC_CHART' | 'TRADINGVIEW'>('POC_CHART');
+
+  // Configurações do Terminal: Tempo de Pré-Alerta, Martingale e Ativos Monitorados pela IA
+  const [preAlertSeconds, setPreAlertSeconds] = useState<10 | 15 | 20 | 30>(() => {
+    try {
+      const saved = Number(localStorage.getItem('clandex_ia_pre_alert_sec_v1'));
+      if (saved === 10 || saved === 15 || saved === 20 || saved === 30) return saved;
+    } catch { }
+    return 15;
+  });
+
+  const [martingaleMode, setMartingaleMode] = useState<'NONE' | 'G1' | 'G2'>(() => {
+    try {
+      const saved = localStorage.getItem('clandex_ia_martingale_v1');
+      if (saved === 'NONE' || saved === 'G1' || saved === 'G2') return saved;
+    } catch { }
+    return 'NONE';
+  });
+
+  const [monitoredAssets, setMonitoredAssets] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem('clandex_ia_monitored_assets_v1');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      }
+    } catch { }
+    return [asset.symbol];
+  });
+
+  const handleSetPreAlertSeconds = (sec: 10 | 15 | 20 | 30) => {
+    setPreAlertSeconds(sec);
+    try {
+      localStorage.setItem('clandex_ia_pre_alert_sec_v1', String(sec));
+    } catch { }
+  };
+
+  const handleSetMartingaleMode = (mode: 'NONE' | 'G1' | 'G2') => {
+    setMartingaleMode(mode);
+    try {
+      localStorage.setItem('clandex_ia_martingale_v1', mode);
+    } catch { }
+  };
+
+  const toggleMonitoredAsset = (symbol: string) => {
+    setMonitoredAssets((prev) => {
+      const exists = prev.includes(symbol);
+      let next: string[];
+      if (exists) {
+        if (prev.length <= 1) return prev; // Mantém ao menos 1 ativo selecionado
+        next = prev.filter((s) => s !== symbol);
+      } else {
+        next = [...prev, symbol];
+      }
+      try {
+        localStorage.setItem('clandex_ia_monitored_assets_v1', JSON.stringify(next));
+      } catch { }
+      return next;
+    });
+  };
   const [newsImpactFilter, setNewsImpactFilter] = useState<'ALL' | 'HIGH' | 'MEDIUM'>('ALL');
   const [isExtensionModalOpen, setIsExtensionModalOpen] = useState(false);
   const [isHioveFeed, setIsHioveFeed] = useState(() => marketDataManager.isUsingHioveFeed());
@@ -803,6 +863,70 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
     };
   }, [activeCandles, asset]);
 
+  // Projeção Institucional e Quantitativa da Próxima Vela (baseada em ATR, Confluência e Gatilhos Reais)
+  const quantProjectedSignal = useMemo(() => {
+    const curPrice = srLevels.curPrice;
+    const atrVal = (technicalData.atr && technicalData.atr.value > 0)
+      ? technicalData.atr.value
+      : (curPrice * 0.0012);
+
+    // 1. Sinal Ativo (Trade em andamento ou Pré-Alerta Iminente)
+    const activeSig = activeTrade || activePreAlert || (latestConfirmedSignal && Date.now() - latestConfirmedSignal.timestamp < 120000 ? latestConfirmedSignal : null);
+
+    if (activeSig) {
+      const isCall = activeSig.direction === 'CALL';
+      return {
+        direction: activeSig.direction,
+        confidence: activeSig.confidence || 85,
+        strategyName: activeSig.strategyName || 'Sniper Flow Institucional',
+        atrVal,
+        targetPrice: isCall ? curPrice + atrVal * 0.9 : curPrice - atrVal * 0.9,
+        entryPrice: activeSig.entryPrice || curPrice,
+        reason: activeSig.reason || `Gatilho ${activeSig.strategyName} (${activeSig.confidence}%)`,
+        remainingSeconds,
+      };
+    }
+
+    // 2. Confluência Forte Institucional (>= 65% de consenso entre os 10 indicadores técnicos)
+    if (indicatorConsensus.callPercent >= 65) {
+      return {
+        direction: 'CALL' as const,
+        confidence: indicatorConsensus.callPercent,
+        strategyName: 'Fluxo Institucional de Alta',
+        atrVal,
+        targetPrice: curPrice + atrVal * 0.85,
+        entryPrice: curPrice,
+        reason: `Consenso Institucional (${indicatorConsensus.callCount}/10 Alta)`,
+        remainingSeconds,
+      };
+    }
+
+    if (indicatorConsensus.putPercent >= 65) {
+      return {
+        direction: 'PUT' as const,
+        confidence: indicatorConsensus.putPercent,
+        strategyName: 'Fluxo Institucional de Baixa',
+        atrVal,
+        targetPrice: curPrice - atrVal * 0.85,
+        entryPrice: curPrice,
+        reason: `Consenso Institucional (${indicatorConsensus.putCount}/10 Baixa)`,
+        remainingSeconds,
+      };
+    }
+
+    // 3. Mercado em Consolidação / Compressão (Não inventa palpite aleatório)
+    return {
+      direction: 'NEUTRO' as const,
+      confidence: indicatorConsensus.neutralPercent || 50,
+      strategyName: 'Compressão de Volatilidade',
+      atrVal,
+      targetPrice: curPrice,
+      entryPrice: curPrice,
+      reason: 'Mercado Lateral • Aguardando Rompimento',
+      remainingSeconds,
+    };
+  }, [activeTrade, activePreAlert, latestConfirmedSignal, indicatorConsensus, technicalData, srLevels.curPrice, remainingSeconds]);
+
   // Placar Operacional Persistente (WIN / LOSS / EMPATE)
   const SCOREBOARD_KEY = 'clandex_ia_signal_scoreboard_v3';
   const SCOREBOARD_MODE_KEY = 'clandex_ia_scoreboard_mode_v1';
@@ -931,6 +1055,49 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
       result: userResult,
     });
   }, [settings.confirmedSound, timeframe, currentCandle?.time, updateTradeLifecycle]);
+
+  const handleTestPreAlert = useCallback(() => {
+    const tfSec = timeframe === 'M2' ? 120 : timeframe === 'M1' ? 60 : 300;
+    const curTime = currentCandle?.time || Math.floor(Date.now() / 60000) * 60;
+    const dir: 'CALL' | 'PUT' = indicatorConsensus.putCount > indicatorConsensus.callCount ? 'PUT' : 'CALL';
+    if (settings.confirmedSound) {
+      audioAlerts.playPreAlert();
+    }
+    updateTradeLifecycle({
+      stage: 'PRE_ALERT',
+      direction: dir,
+      signalCandleTime: curTime,
+      score: 76,
+      orderFlowAtLock: 72,
+      entryTimeFormatted: formatBrasiliaTime((curTime + tfSec) * 1000),
+    });
+    setActiveTab('sinal');
+  }, [timeframe, currentCandle?.time, indicatorConsensus.putCount, indicatorConsensus.callCount, settings.confirmedSound, updateTradeLifecycle]);
+
+  const handleTestEntry = useCallback(() => {
+    const tfSec = timeframe === 'M2' ? 120 : timeframe === 'M1' ? 60 : 300;
+    const curTime = currentCandle?.time || Math.floor(Date.now() / 60000) * 60;
+    const curPrice = currentCandle?.close || technicalData.currentPrice;
+    const dir: 'CALL' | 'PUT' = indicatorConsensus.putCount > indicatorConsensus.callCount ? 'PUT' : 'CALL';
+    if (settings.confirmedSound) {
+      if (dir === 'CALL') audioAlerts.playCallSignal();
+      else audioAlerts.playPutSignal();
+    }
+    const now = Date.now();
+    updateTradeLifecycle({
+      stage: 'IN_PROGRESS',
+      direction: dir,
+      signalCandleTime: curTime - tfSec,
+      tradeCandleTime: curTime,
+      entryPrice: curPrice,
+      entryTimeFormatted: formatBrasiliaTime(curTime * 1000),
+      entryTimestamp: now,
+      tradeExpiryTimestamp: now + Math.min(20, Math.max(10, remainingSeconds)) * 1000,
+      score: 78,
+      orderFlowAtLock: 76,
+    });
+    setActiveTab('sinal');
+  }, [timeframe, currentCandle?.time, currentCandle?.close, technicalData.currentPrice, indicatorConsensus.putCount, indicatorConsensus.callCount, settings.confirmedSound, remainingSeconds, updateTradeLifecycle]);
 
   // Resetar ao trocar de ativo para evitar misturar sinais entre pares
   const prevAssetSymbolRef = useRef(asset.symbol);
@@ -1192,28 +1359,63 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
       }
     }
 
-    // 6. ESTÁGIO: IDLE (Scanner buscando confluências com filtro anti-overtrading)
+    // 6. ESTÁGIO: IDLE (Scanner buscando confluências com filtro anti-overtrading + multi-ativos)
     if (current.stage === 'IDLE') {
       const isPastCooldown = curCandleTime >= cooldownUntilCandleTimeRef.current;
-      // Janela analítica de alta precisão: avalia entre 45s e 10s para a vela ter corpo e volume formado
-      const isOptimalPreAlertWindow = remainingSeconds <= 45 && remainingSeconds >= 10;
+      // Janela analítica respeita o tempo de pré-alerta configurado (10s, 15s, 20s, 30s)
+      const preAlertUpperBound = Math.min(55, preAlertSeconds + 15);
+      const isOptimalPreAlertWindow = remainingSeconds <= preAlertUpperBound && remainingSeconds >= 9;
       const signalFlow = dominantDirection === 'CALL' ? dynamicBuyerFlow : dynamicSellerFlow;
       const hasPreAlertOrderFlow = signalFlow >= minOrderFlowForPreAlert;
       // Não reabre pré-alerta na mesma vela onde já houve sinal avaliado
       const isNewCandleForSignal = !current.signalCandleTime || curCandleTime > current.signalCandleTime;
+      const isCurrentAssetMonitored = monitoredAssets.length === 0 || monitoredAssets.includes(asset.symbol);
 
-      if (isPastCooldown && isNewCandleForSignal && isOptimalPreAlertWindow && hasIndicatorsDirection && hasPreAlertOrderFlow) {
-        if (settings.confirmedSound) {
-          audioAlerts.playPreAlert();
+      if (isPastCooldown && isNewCandleForSignal && isOptimalPreAlertWindow) {
+        if (isCurrentAssetMonitored && hasIndicatorsDirection && hasPreAlertOrderFlow) {
+          if (settings.confirmedSound) {
+            audioAlerts.playPreAlert();
+          }
+          updateTradeLifecycle({
+            stage: 'PRE_ALERT',
+            direction: dominantDirection,
+            signalCandleTime: curCandleTime,
+            score,
+            orderFlowAtLock: signalFlow,
+            entryTimeFormatted: formatBrasiliaTime((curCandleTime + tfSec) * 1000),
+          });
+        } else if (monitoredAssets.length > 0) {
+          // Varre os demais ativos selecionados pelo usuário para identificar sinais
+          for (const sym of monitoredAssets) {
+            if (sym === asset.symbol) continue;
+            const targetAssetObj = assetsList.find((a) => a.symbol === sym);
+            if (!targetAssetObj) continue;
+            const symCandles = marketDataManager.getCandlesForAsset(sym, timeframe);
+            if (!symCandles || symCandles.length < 10) continue;
+            const symTv = tradingViewScanner.getLatest(sym, timeframe);
+            const symTech = computeTechnicalOverview(symCandles, timeframe, targetAssetObj, symTv);
+            const symSignals = [
+              symTech.majorTrend.status === 'LATERAL' ? 'NEUTRO' : symTech.majorTrend.status,
+              symTech.rsi.signal,
+              symTech.macd.status,
+              symTech.maShort.status === 'LATERAL' ? 'NEUTRO' : symTech.maShort.status,
+              symTech.maLong.status === 'LATERAL' ? 'NEUTRO' : symTech.maLong.status,
+              symTech.bollingerBands.status,
+              symTech.stochastic.status,
+              symTech.adx.trendDirection,
+              symTech.volume.status,
+              symTech.delta.status,
+            ];
+            const symCall = symSignals.filter((s) => s === 'ALTA').length;
+            const symPut = symSignals.filter((s) => s === 'BAIXA').length;
+            const symDomCount = Math.max(symCall, symPut);
+            const symOppCount = Math.min(symCall, symPut);
+            if (symDomCount >= minIndicatorCount && (symDomCount - symOppCount) >= minMargin) {
+              onSelectAsset(sym);
+              break;
+            }
+          }
         }
-        updateTradeLifecycle({
-          stage: 'PRE_ALERT',
-          direction: dominantDirection,
-          signalCandleTime: curCandleTime,
-          score,
-          orderFlowAtLock: signalFlow,
-          entryTimeFormatted: formatBrasiliaTime((curCandleTime + tfSec) * 1000),
-        });
       }
     }
   }, [
@@ -1230,6 +1432,10 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
     settings.confirmedSound,
     isAnalyzing,
     timeframe,
+    preAlertSeconds,
+    monitoredAssets,
+    assetsList,
+    onSelectAsset,
     updateTradeLifecycle,
   ]);
 
@@ -1364,8 +1570,9 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
         onMouseDown={handleMouseDown}
         className="flex items-center justify-between px-3 py-2 bg-neutral-900/95 border-b border-neutral-800/90 rounded-t-2xl cursor-grab active:cursor-grabbing gap-1.5 select-none"
       >
-        {/* Lado Esquerdo: Identificador e Ativo Atual (Flexível para nunca empurrar os botões da direita) */}
+        {/* Lado Esquerdo: Ícone de Arraste + Identificador e Ativo Atual */}
         <div className="flex items-center gap-1.5 min-w-0 flex-1 overflow-hidden">
+          <GripVertical className="w-3.5 h-3.5 text-cyan-400/80 shrink-0" />
           <div className={`w-2 h-2 rounded-full shrink-0 ${isDepositLocked ? 'bg-amber-400 animate-pulse' : 'bg-cyan-400 animate-ping'}`} />
           <span className="font-extrabold tracking-wider text-xs text-white shrink-0">CLANDEX-IA</span>
           {isDepositLocked ? (
@@ -1416,8 +1623,8 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
               onClick={onToggleAnalysis}
               title={isAnalyzing ? 'Scanner Ativo (Clique para Pausar)' : 'Scanner Pausado (Clique para Iniciar)'}
               className={`flex items-center gap-1 px-2 py-0.5 rounded-lg text-[9.5px] font-mono font-black border transition-all cursor-pointer ${isAnalyzing
-                  ? 'bg-emerald-950/70 text-emerald-300 border-emerald-500/50 shadow-[0_0_8px_rgba(16,185,129,0.3)]'
-                  : 'bg-amber-950/70 text-amber-300 border-amber-500/50'
+                ? 'bg-emerald-950/70 text-emerald-300 border-emerald-500/50 shadow-[0_0_8px_rgba(16,185,129,0.3)]'
+                : 'bg-amber-950/70 text-amber-300 border-amber-500/50'
                 }`}
             >
               <span className={`w-1.5 h-1.5 rounded-full ${isAnalyzing ? 'bg-emerald-400 animate-ping' : 'bg-amber-400'}`} />
@@ -1685,6 +1892,17 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
                 <span className="w-1.5 h-1.5 rounded-full bg-cyan-400/60 shrink-0" />
               )}
             </button>
+
+            <button
+              onClick={() => setActiveTab('config')}
+              className={`flex-1 py-2 px-1.5 rounded-xl font-mono text-[11px] font-bold flex items-center justify-center gap-1 transition-all cursor-pointer whitespace-nowrap min-w-0 ${activeTab === 'config'
+                ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/50 shadow-[0_0_12px_rgba(6,182,212,0.25)]'
+                : 'text-neutral-400 hover:text-white hover:bg-neutral-900/60'
+                }`}
+            >
+              <Settings className="w-3.5 h-3.5 text-neutral-300 shrink-0" />
+              <span>Config</span>
+            </button>
           </div>
 
           {/* Persistent Live Voice Audio Dock: Active across all tabs when turned on */}
@@ -1768,11 +1986,10 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
                         <button
                           type="button"
                           onClick={() => handleToggleScoreboardMode(true)}
-                          className={`px-1.5 py-0.5 rounded text-[8px] font-black uppercase transition-all cursor-pointer ${
-                            isManualScoreboard
+                          className={`px-1.5 py-0.5 rounded text-[8px] font-black uppercase transition-all cursor-pointer ${isManualScoreboard
                               ? 'bg-cyan-500 text-neutral-950 shadow-[0_0_6px_rgba(6,182,212,0.6)]'
                               : 'text-neutral-500 hover:text-white'
-                          }`}
+                            }`}
                           title="Placar Manual: Você adiciona/remove e confirma resultados livremente"
                         >
                           MANUAL
@@ -1780,11 +1997,10 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
                         <button
                           type="button"
                           onClick={() => handleToggleScoreboardMode(false)}
-                          className={`px-1.5 py-0.5 rounded text-[8px] font-black uppercase transition-all cursor-pointer ${
-                            !isManualScoreboard
+                          className={`px-1.5 py-0.5 rounded text-[8px] font-black uppercase transition-all cursor-pointer ${!isManualScoreboard
                               ? 'bg-neutral-700 text-white'
                               : 'text-neutral-500 hover:text-white'
-                          }`}
+                            }`}
                           title="Placar Automático: A IA computa automaticamente ao fechar a vela"
                         >
                           AUTO
@@ -1923,8 +2139,8 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
                       type="button"
                       onClick={() => onSelectAnalysisProfile && onSelectAnalysisProfile('CONSERVADORA')}
                       className={`py-1.5 px-2 rounded-xl text-center border font-mono transition-all cursor-pointer ${activeSignalInfo.isSniper
-                          ? 'bg-cyan-950/80 border-cyan-400 text-cyan-300 shadow-[0_0_10px_rgba(6,182,212,0.3)] font-black'
-                          : 'bg-black/50 border-neutral-800 text-neutral-400 hover:text-white'
+                        ? 'bg-cyan-950/80 border-cyan-400 text-cyan-300 shadow-[0_0_10px_rgba(6,182,212,0.3)] font-black'
+                        : 'bg-black/50 border-neutral-800 text-neutral-400 hover:text-white'
                         }`}
                     >
                       <div className="text-[10px] font-bold">🎯 Sniper</div>
@@ -1934,14 +2150,54 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
                       type="button"
                       onClick={() => onSelectAnalysisProfile && onSelectAnalysisProfile('AGRESSIVA')}
                       className={`py-1.5 px-2 rounded-xl text-center border font-mono transition-all cursor-pointer ${!activeSignalInfo.isSniper
-                          ? 'bg-amber-950/80 border-amber-400 text-amber-300 shadow-[0_0_10px_rgba(245,158,11,0.3)] font-black'
-                          : 'bg-black/50 border-neutral-800 text-neutral-400 hover:text-white'
+                        ? 'bg-amber-950/80 border-amber-400 text-amber-300 shadow-[0_0_10px_rgba(245,158,11,0.3)] font-black'
+                        : 'bg-black/50 border-neutral-800 text-neutral-400 hover:text-white'
                         }`}
                     >
                       <div className="text-[10px] font-bold">⚡ Alavancagem</div>
                       <div className="text-[8px] opacity-80">6/10 Ind • Flow &gt; 60%</div>
                     </button>
                   </div>
+                </div>
+
+                {/* Seletor Rápido de Timeframe + Botão Ativar/Desativar Análises (Estilo Terminal) */}
+                <div className="flex items-center justify-between gap-2 pt-0.5">
+                  <div className="flex items-center bg-black/70 p-0.5 rounded-xl border border-neutral-800/90 gap-0.5">
+                    {(['M1', 'M2', 'M5', 'M15'] as TimeFrame[]).map((tf) => (
+                      <button
+                        key={tf}
+                        type="button"
+                        onClick={() => onSelectTimeframe(tf)}
+                        className={`px-2.5 py-1 rounded-lg font-mono text-[10.5px] font-bold transition-all cursor-pointer ${timeframe === tf
+                            ? 'bg-neutral-800 text-white border border-neutral-600 shadow-sm'
+                            : 'text-neutral-400 hover:text-white'
+                          }`}
+                      >
+                        {tf}
+                      </button>
+                    ))}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={onToggleAnalysis}
+                    className={`px-2.5 py-1.5 rounded-xl font-mono text-[10.5px] font-bold border flex items-center gap-1.5 transition-all cursor-pointer ${isAnalyzing
+                        ? 'bg-rose-950/60 hover:bg-rose-900/70 text-rose-300 border-rose-500/50'
+                        : 'bg-emerald-950/60 hover:bg-emerald-900/70 text-emerald-300 border-emerald-500/50'
+                      }`}
+                  >
+                    {isAnalyzing ? (
+                      <>
+                        <Square className="w-3 h-3 fill-current" />
+                        <span>Desativar Análises</span>
+                      </>
+                    ) : (
+                      <>
+                        <Play className="w-3 h-3 fill-current" />
+                        <span>Ativar Análises</span>
+                      </>
+                    )}
+                  </button>
                 </div>
 
                 {/* 3. HERO DISPLAY DO CICLO DE SINAL (OPERANDO, RESULTADO, CONFIRMADO, PRÉ-ALERTA, REJEITADO OU RADAR) */}
@@ -1959,89 +2215,103 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
                     </p>
                   </div>
                 ) : activeSignalInfo.stage === 'IN_PROGRESS' ? (
-                  /* ESTÁGIO 1: ENTRADA EM ANDAMENTO (Durante a vela da operação) */
+                  /* ESTÁGIO 1: SINAL EM ANDAMENTO (Estilo Terminal Limpo) */
                   <div
-                    className={`p-4 rounded-2xl border-2 transition-all shadow-2xl relative overflow-hidden ${activeSignalInfo.liveStatus === 'WIN'
-                        ? 'bg-gradient-to-br from-emerald-950/95 via-[#062419] to-black border-emerald-400 shadow-[0_0_35px_rgba(16,185,129,0.45)]'
-                        : activeSignalInfo.liveStatus === 'LOSS'
-                          ? 'bg-gradient-to-br from-rose-950/95 via-[#2b0811] to-black border-rose-500 shadow-[0_0_35px_rgba(244,63,94,0.45)]'
-                          : 'bg-gradient-to-br from-amber-950/95 via-[#231706] to-black border-amber-400 shadow-[0_0_35px_rgba(245,158,11,0.45)]'
+                    className={`p-4 rounded-2xl border transition-all shadow-2xl space-y-3 ${activeSignalInfo.direction === 'CALL'
+                        ? 'bg-[#081512]/95 border-emerald-500/50 shadow-[0_0_25px_rgba(16,185,129,0.2)]'
+                        : 'bg-[#140a0f]/95 border-rose-500/50 shadow-[0_0_25px_rgba(244,63,94,0.2)]'
                       }`}
                   >
-                    {/* Header Operação em Andamento */}
-                    <div className="flex items-center justify-between pb-2 border-b border-white/10">
-                      <div className="flex items-center gap-2">
-                        <span className={`w-3 h-3 rounded-full animate-ping ${activeSignalInfo.liveStatus === 'WIN' ? 'bg-emerald-400' : activeSignalInfo.liveStatus === 'LOSS' ? 'bg-rose-400' : 'bg-amber-400'
-                          }`} />
-                        <span className="text-[11px] font-black uppercase tracking-wider text-white">
-                          🟢 OPERAÇÃO EM ANDAMENTO
-                        </span>
-                      </div>
-                      <span className={`text-[10px] font-black px-2.5 py-0.5 rounded-full border ${activeSignalInfo.liveStatus === 'WIN'
-                          ? 'bg-emerald-500/30 text-emerald-300 border-emerald-400/60 shadow-[0_0_10px_rgba(16,185,129,0.5)]'
-                          : activeSignalInfo.liveStatus === 'LOSS'
-                            ? 'bg-rose-500/30 text-rose-300 border-rose-400/60 shadow-[0_0_10px_rgba(244,63,94,0.5)]'
-                            : 'bg-amber-500/30 text-amber-300 border-amber-400/60'
-                        }`}>
-                        {activeSignalInfo.liveStatus === 'WIN' ? `WIN AO VIVO (+${activeSignalInfo.diffPips} p)` : activeSignalInfo.liveStatus === 'LOSS' ? `LOSS AO VIVO (-${activeSignalInfo.diffPips} p)` : 'EMPATE (0.0 p)'}
+                    {/* Header: SINAL EM ANDAMENTO + Timer */}
+                    <div className="flex items-center justify-between">
+                      <span
+                        className={`text-[11px] font-black uppercase tracking-wider ${activeSignalInfo.direction === 'CALL' ? 'text-emerald-300' : 'text-rose-300'
+                          }`}
+                      >
+                        SINAL EM ANDAMENTO
                       </span>
-                    </div>
-
-                    {/* Direção e Horário de Entrada Resumidos */}
-                    <div className="py-2.5 text-center space-y-1">
-                      <div className="flex items-center justify-center gap-2.5">
-                        {activeSignalInfo.direction === 'CALL' ? (
-                          <>
-                            <TrendingUp className="w-8 h-8 text-emerald-400 animate-bounce" />
-                            <span className="text-3xl font-black text-emerald-300 tracking-tight drop-shadow-[0_0_15px_rgba(16,185,129,0.8)]">
-                              CALL (COMPRA)
-                            </span>
-                          </>
-                        ) : (
-                          <>
-                            <TrendingDown className="w-8 h-8 text-rose-400 animate-bounce" />
-                            <span className="text-3xl font-black text-rose-300 tracking-tight drop-shadow-[0_0_15px_rgba(244,63,94,0.8)]">
-                              PUT (VENDA)
-                            </span>
-                          </>
-                        )}
-                      </div>
-                      <div className="text-[11px] text-neutral-300 font-bold">
-                        Horário de Entrada: <span className="text-amber-300 font-mono">{activeSignalInfo.entryTimeFormatted || 'Na abertura da vela'}</span>
-                      </div>
-                    </div>
-
-                    {/* CRONÔMETRO GIGANTE DE FECHAMENTO DA OPERAÇÃO */}
-                    <div className="p-3 rounded-xl bg-black/60 border border-white/10 text-center space-y-1">
-                      <span className="text-[9px] uppercase tracking-widest text-neutral-400 block font-bold">
-                        TEMPO RESTANTE DA OPERAÇÃO ({timeframe})
-                      </span>
-                      <div className="text-5xl font-mono font-black text-cyan-300 tracking-wider drop-shadow-[0_0_20px_rgba(6,182,212,0.9)]">
+                      <span className="text-sm font-mono font-black text-white tracking-wider">
                         {activeSignalInfo.tradeFormattedCountdown}
+                      </span>
+                    </div>
+
+                    {/* Caixa de Horário da Compra / Venda + Timeframe */}
+                    <div
+                      className={`p-3 rounded-xl border flex items-center justify-between ${activeSignalInfo.direction === 'CALL'
+                          ? 'bg-emerald-950/30 border-emerald-500/35'
+                          : 'bg-rose-950/30 border-rose-500/35'
+                        }`}
+                    >
+                      <div className="space-y-0.5">
+                        <div className="flex items-center gap-1.5 text-[11px] text-neutral-300 font-medium">
+                          <Clock className="w-3.5 h-3.5 text-cyan-400" />
+                          <span>{activeSignalInfo.direction === 'CALL' ? 'Horário da Compra' : 'Horário da Venda'}</span>
+                        </div>
+                        <div className="text-2xl font-mono font-black text-white tracking-wider leading-tight">
+                          {activeSignalInfo.entryTimeFormatted || currentBrasiliaClock}
+                        </div>
                       </div>
-                      <div className="w-full bg-neutral-900 rounded-full h-1.5 overflow-hidden">
-                        <div
-                          className="h-full rounded-full bg-gradient-to-r from-cyan-500 to-emerald-400 shadow-[0_0_10px_rgba(6,182,212,0.8)] transition-all duration-300"
-                          style={{ width: `${Math.max(3, Math.min(100, (activeSignalInfo.tradeSecondsLeft / (timeframe === 'M1' ? 60 : timeframe === 'M2' ? 120 : 300)) * 100))}%` }}
-                        />
+                      <span className="px-2.5 py-1 rounded-lg bg-black/50 border border-neutral-700/80 text-xs font-mono font-bold text-neutral-200">
+                        {timeframe}
+                      </span>
+                    </div>
+
+                    {/* Tabela Limpa de Atributos do Sinal */}
+                    <div className="rounded-xl border border-neutral-800/90 bg-black/35 divide-y divide-neutral-800/70 text-[11.5px]">
+                      <div className="flex items-center justify-between px-3 py-2">
+                        <span className="text-neutral-400">Ativo</span>
+                        <span className="font-bold text-white font-mono">{asset.symbol}</span>
+                      </div>
+                      <div className="flex items-center justify-between px-3 py-2">
+                        <span className="text-neutral-400">Direção</span>
+                        <span
+                          className={`font-black flex items-center gap-1 ${activeSignalInfo.direction === 'CALL' ? 'text-emerald-400' : 'text-rose-400'
+                            }`}
+                        >
+                          {activeSignalInfo.direction === 'CALL' ? (
+                            <>
+                              <ArrowUpRight className="w-3.5 h-3.5" />
+                              <span>COMPRA (CALL)</span>
+                            </>
+                          ) : (
+                            <>
+                              <ArrowDownRight className="w-3.5 h-3.5" />
+                              <span>VENDA (PUT)</span>
+                            </>
+                          )}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between px-3 py-2">
+                        <span className="text-neutral-400">Probabilidade de Acerto</span>
+                        <span className="font-black text-cyan-400 font-mono">{activeSignalInfo.score}%</span>
+                      </div>
+                      <div className="flex items-center justify-between px-3 py-2">
+                        <span className="text-neutral-400">Gale</span>
+                        <span className="font-bold text-amber-400">
+                          {martingaleMode === 'NONE' ? 'Sem Gale' : martingaleMode === 'G1' ? 'Até G1' : 'Até G2'}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between px-3 py-2 text-[10.5px]">
+                        <span className="text-neutral-400">
+                          Entrada: <strong className="text-white font-mono">{activeSignalInfo.entryPrice?.toFixed(srLevels.decimals)}</strong>
+                        </span>
+                        <span
+                          className={`font-mono font-black ${activeSignalInfo.liveStatus === 'WIN'
+                              ? 'text-emerald-400'
+                              : activeSignalInfo.liveStatus === 'LOSS'
+                                ? 'text-rose-400'
+                                : 'text-amber-300'
+                            }`}
+                        >
+                          {activeSignalInfo.curPrice.toFixed(srLevels.decimals)} ({activeSignalInfo.liveStatus})
+                        </span>
                       </div>
                     </div>
 
-                    {/* Comparativo de Taxas Operacionais */}
-                    <div className="grid grid-cols-2 gap-2 text-center text-[10px] pt-2 border-t border-white/10">
-                      <div className="p-2 rounded-xl bg-black/40 border border-white/10">
-                        <span className="text-neutral-400 block uppercase">Taxa de Entrada</span>
-                        <span className="font-mono font-bold text-white text-xs">
-                          {activeSignalInfo.entryPrice?.toFixed(srLevels.decimals)}
-                        </span>
-                      </div>
-                      <div className="p-2 rounded-xl bg-black/40 border border-white/10">
-                        <span className="text-neutral-400 block uppercase">Cotação Atual</span>
-                        <span className={`font-mono font-black text-xs ${activeSignalInfo.liveStatus === 'WIN' ? 'text-emerald-400' : activeSignalInfo.liveStatus === 'LOSS' ? 'text-rose-400' : 'text-amber-300'
-                          }`}>
-                          {activeSignalInfo.curPrice.toFixed(srLevels.decimals)}
-                        </span>
-                      </div>
+                    {/* Pill de Status Inferior */}
+                    <div className="px-3 py-2 rounded-xl bg-black/45 border border-neutral-800/90 flex items-center gap-2 text-[11px] text-neutral-300">
+                      <Lock className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                      <span>Aguardando vela fechar para iniciar nova análise.</span>
                     </div>
                   </div>
                 ) : activeSignalInfo.stage === 'RESULT' ? (
@@ -2071,8 +2341,8 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
                     {/* DIREÇÃO OPERADA E DELTA DE PREÇO */}
                     <div className="flex items-center justify-center gap-2 py-1 flex-wrap">
                       <span className={`text-[11px] font-black px-3 py-1 rounded-lg border flex items-center gap-1.5 ${activeSignalInfo.direction === 'CALL'
-                          ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/50 shadow-[0_0_10px_rgba(16,185,129,0.3)]'
-                          : 'bg-rose-500/20 text-rose-300 border-rose-500/50 shadow-[0_0_10px_rgba(244,63,94,0.3)]'
+                        ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/50 shadow-[0_0_10px_rgba(16,185,129,0.3)]'
+                        : 'bg-rose-500/20 text-rose-300 border-rose-500/50 shadow-[0_0_10px_rgba(244,63,94,0.3)]'
                         }`}>
                         {activeSignalInfo.direction === 'CALL' ? (
                           <>
@@ -2143,169 +2413,163 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
                     </div>
                   </div>
                 ) : activeSignalInfo.stage === 'CONFIRMED' ? (
-                  /* ESTÁGIO 3: SINAL CONFIRMADO (Travado aos 8s finais da vela) */
+                  /* ESTÁGIO 3: SINAL CONFIRMADO (Estilo Terminal Limpo) */
                   <div
-                    className={`p-4 rounded-2xl border-2 transition-all shadow-2xl relative overflow-hidden ${activeSignalInfo.direction === 'CALL'
-                        ? 'bg-gradient-to-br from-emerald-950/90 via-[#062419] to-black border-emerald-400 shadow-[0_0_30px_rgba(16,185,129,0.4)]'
-                        : 'bg-gradient-to-br from-rose-950/90 via-[#260a12] to-black border-rose-500 shadow-[0_0_30px_rgba(244,63,94,0.4)]'
+                    className={`p-4 rounded-2xl border transition-all shadow-2xl space-y-3 ${activeSignalInfo.direction === 'CALL'
+                        ? 'bg-[#081512]/95 border-emerald-500/60 shadow-[0_0_25px_rgba(16,185,129,0.25)]'
+                        : 'bg-[#140a0f]/95 border-rose-500/60 shadow-[0_0_25px_rgba(244,63,94,0.25)]'
                       }`}
                   >
-                    {/* Header do Sinal */}
-                    <div className="flex items-center justify-between pb-2 border-b border-white/10">
-                      <div className="flex items-center gap-2">
-                        <span className={`w-2.5 h-2.5 rounded-full animate-ping ${activeSignalInfo.direction === 'CALL' ? 'bg-emerald-400' : 'bg-rose-400'}`} />
-                        <span className="text-[11px] font-black uppercase tracking-wider text-white">
-                          SINAL CONFIRMADO • {activeSignalInfo.modeName}
-                        </span>
-                      </div>
-                      <span className={`text-[10px] font-black px-2 py-0.5 rounded-full ${activeSignalInfo.direction === 'CALL'
-                          ? 'bg-emerald-500 text-neutral-950 shadow-[0_0_10px_rgba(16,185,129,0.8)]'
-                          : 'bg-rose-500 text-white shadow-[0_0_10px_rgba(244,63,94,0.8)]'
-                        }`}>
-                        {activeSignalInfo.score}% ASSERTIVIDADE
+                    <div className="flex items-center justify-between">
+                      <span
+                        className={`text-[11px] font-black uppercase tracking-wider flex items-center gap-1.5 ${activeSignalInfo.direction === 'CALL' ? 'text-emerald-300' : 'text-rose-300'
+                          }`}
+                      >
+                        <span className={`w-2 h-2 rounded-full animate-ping ${activeSignalInfo.direction === 'CALL' ? 'bg-emerald-400' : 'bg-rose-400'}`} />
+                        <span>SINAL CONFIRMADO</span>
                       </span>
-                    </div>
-
-                    {/* Direção e Horário de Entrada Resumidos */}
-                    <div className="py-2.5 text-center space-y-1">
-                      <div className="flex items-center justify-center gap-3">
-                        {activeSignalInfo.direction === 'CALL' ? (
-                          <>
-                            <TrendingUp className="w-9 h-9 text-emerald-400 animate-bounce" />
-                            <span className="text-3xl font-black tracking-tight text-emerald-300 drop-shadow-[0_0_16px_rgba(16,185,129,0.8)]">
-                              COMPRA (CALL)
-                            </span>
-                          </>
-                        ) : (
-                          <>
-                            <TrendingDown className="w-9 h-9 text-rose-400 animate-bounce" />
-                            <span className="text-3xl font-black tracking-tight text-rose-300 drop-shadow-[0_0_16px_rgba(244,63,94,0.8)]">
-                              VENDA (PUT)
-                            </span>
-                          </>
-                        )}
-                      </div>
-                      <div className="text-[11px] text-neutral-300 font-bold">
-                        Horário de Entrada: <span className="text-amber-300 font-mono">{activeSignalInfo.entryTimeFormatted}</span>
-                      </div>
-                    </div>
-
-                    {/* CRONÔMETRO GIGANTE DE CONTAGEM REGRESSIVA DOS 8 SEGUNDOS */}
-                    <div className="p-3 rounded-xl bg-black/60 border border-amber-500/30 text-center space-y-1">
-                      <span className="text-[9.5px] uppercase tracking-widest text-amber-300 block font-black">
-                        👉 ENTRAR NA ABERTURA DA PRÓXIMA VELA
-                      </span>
-                      <div className="text-5xl font-mono font-black text-amber-300 tracking-wider drop-shadow-[0_0_20px_rgba(245,158,11,0.9)] animate-pulse">
+                      <span className="text-sm font-mono font-black text-amber-300 tracking-wider animate-pulse">
                         00:0{Math.max(0, Math.min(8, activeSignalInfo.remainingSeconds))}
-                      </div>
-                      <span className="text-[9px] text-neutral-400 block">
-                        Faltam <strong className="text-amber-300 font-bold">{Math.max(0, Math.min(8, activeSignalInfo.remainingSeconds))}s</strong> para a virada de vela e captura da taxa
                       </span>
                     </div>
 
-                    {/* Order Flow Validado */}
-                    <div className="p-2 rounded-xl bg-black/40 border border-white/10 mt-2 flex items-center justify-between text-[10px]">
-                      <span className="text-neutral-300">
-                        Order Flow Confirmado: <strong className="text-emerald-400 font-black">{activeSignalInfo.orderFlowAtLock}%</strong>
-                      </span>
-                      <span className="text-emerald-400 font-bold bg-emerald-950/80 px-2 py-0.5 rounded border border-emerald-500/40">
-                        ✓ Meta (&gt;{activeSignalInfo.requiredOrderFlow}%) Atingida
+                    <div
+                      className={`p-3 rounded-xl border flex items-center justify-between ${activeSignalInfo.direction === 'CALL'
+                          ? 'bg-emerald-950/30 border-emerald-500/35'
+                          : 'bg-rose-950/30 border-rose-500/35'
+                        }`}
+                    >
+                      <div className="space-y-0.5">
+                        <div className="flex items-center gap-1.5 text-[11px] text-neutral-300 font-medium">
+                          <Clock className="w-3.5 h-3.5 text-amber-400" />
+                          <span>{activeSignalInfo.direction === 'CALL' ? 'Horário da Compra' : 'Horário da Venda'}</span>
+                        </div>
+                        <div className="text-2xl font-mono font-black text-white tracking-wider leading-tight">
+                          {activeSignalInfo.entryTimeFormatted}
+                        </div>
+                      </div>
+                      <span className="px-2.5 py-1 rounded-lg bg-black/50 border border-neutral-700/80 text-xs font-mono font-bold text-neutral-200">
+                        {timeframe}
                       </span>
                     </div>
 
-                    {/* Métricas Operacionais */}
-                    <div className="grid grid-cols-2 gap-2 pt-2 border-t border-white/10 text-center">
-                      <div className="p-2 rounded-xl bg-black/50 border border-cyan-500/30">
-                        <span className="text-[9px] text-cyan-300 block uppercase font-bold">Taxa de Entrada</span>
-                        <span className="text-xs font-black font-mono text-cyan-300">
-                          Na Abertura (:00)
+                    <div className="rounded-xl border border-neutral-800/90 bg-black/35 divide-y divide-neutral-800/70 text-[11.5px]">
+                      <div className="flex items-center justify-between px-3 py-2">
+                        <span className="text-neutral-400">Ativo</span>
+                        <span className="font-bold text-white font-mono">{asset.symbol}</span>
+                      </div>
+                      <div className="flex items-center justify-between px-3 py-2">
+                        <span className="text-neutral-400">Direção</span>
+                        <span className={`font-black flex items-center gap-1 ${activeSignalInfo.direction === 'CALL' ? 'text-emerald-400' : 'text-rose-400'}`}>
+                          {activeSignalInfo.direction === 'CALL' ? (
+                            <>
+                              <ArrowUpRight className="w-3.5 h-3.5" />
+                              <span>COMPRA (CALL)</span>
+                            </>
+                          ) : (
+                            <>
+                              <ArrowDownRight className="w-3.5 h-3.5" />
+                              <span>VENDA (PUT)</span>
+                            </>
+                          )}
                         </span>
                       </div>
-                      <div className="p-2 rounded-xl bg-black/50 border border-white/10">
-                        <span className="text-[9px] text-neutral-400 block uppercase">Cotação Atual (Vela Alerta)</span>
-                        <span className="text-xs font-black font-mono text-white">
-                          {srLevels.curPrice.toFixed(srLevels.decimals)}
+                      <div className="flex items-center justify-between px-3 py-2">
+                        <span className="text-neutral-400">Probabilidade de Acerto</span>
+                        <span className="font-black text-cyan-400 font-mono">{activeSignalInfo.score}%</span>
+                      </div>
+                      <div className="flex items-center justify-between px-3 py-2">
+                        <span className="text-neutral-400">Gale</span>
+                        <span className="font-bold text-amber-400">
+                          {martingaleMode === 'NONE' ? 'Sem Gale' : martingaleMode === 'G1' ? 'Até G1' : 'Até G2'}
                         </span>
                       </div>
+                    </div>
+
+                    <div className="px-3 py-2 rounded-xl bg-black/45 border border-amber-500/30 flex items-center justify-between text-[10.5px] text-amber-200">
+                      <span className="flex items-center gap-1.5 font-bold">
+                        <Zap className="w-3.5 h-3.5 text-amber-400" />
+                        Entrar na abertura (:00)
+                      </span>
+                      <span className="font-mono text-emerald-400 font-bold">Flow: {activeSignalInfo.orderFlowAtLock}%</span>
                     </div>
                   </div>
                 ) : activeSignalInfo.stage === 'PRE_ALERT' ? (
-                  /* ESTÁGIO 4: PRÉ-ALERTA (Vela acima de 8s com direção dos indicadores alinhada) */
-                  <div className="p-4 rounded-2xl border-2 border-amber-400/90 bg-gradient-to-br from-amber-950/80 via-[#261b0a] to-black space-y-3 shadow-[0_0_25px_rgba(245,158,11,0.35)] relative overflow-hidden">
-                    <div className="flex items-center justify-between pb-2 border-b border-amber-500/20">
-                      <div className="flex items-center gap-2">
-                        <span className="w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse" />
-                        <span className="text-[11px] font-black uppercase tracking-wider text-amber-300">
-                          ⚠️ PRÉ-ALERTA • ENTRADA NA PRÓXIMA VELA
+                  /* ESTÁGIO 4: PRÉ-ALERTA (Estilo Terminal Limpo) */
+                  <div className="p-4 rounded-2xl border border-amber-500/50 bg-[#141008]/95 space-y-3 shadow-[0_0_25px_rgba(245,158,11,0.2)]">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-black uppercase tracking-wider text-amber-300 flex items-center gap-1.5">
+                        <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse" />
+                        <span>PRÉ-ALERTA ({preAlertSeconds}s)</span>
+                      </span>
+                      <span className="text-sm font-mono font-black text-amber-300 tracking-wider">
+                        {formattedCountdown}
+                      </span>
+                    </div>
+
+                    <div className="p-3 rounded-xl border border-amber-500/30 bg-amber-950/25 flex items-center justify-between">
+                      <div className="space-y-0.5">
+                        <div className="flex items-center gap-1.5 text-[11px] text-neutral-300 font-medium">
+                          <Clock className="w-3.5 h-3.5 text-amber-400" />
+                          <span>{activeSignalInfo.dominantDirection === 'CALL' ? 'Previsto Compra' : 'Previsto Venda'}</span>
+                        </div>
+                        <div className="text-2xl font-mono font-black text-white tracking-wider leading-tight">
+                          {activeSignalInfo.entryTimeFormatted}
+                        </div>
+                      </div>
+                      <span className="px-2.5 py-1 rounded-lg bg-black/50 border border-neutral-700/80 text-xs font-mono font-bold text-neutral-200">
+                        {timeframe}
+                      </span>
+                    </div>
+
+                    <div className="rounded-xl border border-neutral-800/90 bg-black/35 divide-y divide-neutral-800/70 text-[11.5px]">
+                      <div className="flex items-center justify-between px-3 py-2">
+                        <span className="text-neutral-400">Ativo</span>
+                        <span className="font-bold text-white font-mono">{asset.symbol}</span>
+                      </div>
+                      <div className="flex items-center justify-between px-3 py-2">
+                        <span className="text-neutral-400">Direção Prevista</span>
+                        <span className={`font-black flex items-center gap-1 ${activeSignalInfo.dominantDirection === 'CALL' ? 'text-emerald-400' : 'text-rose-400'}`}>
+                          {activeSignalInfo.dominantDirection === 'CALL' ? (
+                            <>
+                              <ArrowUpRight className="w-3.5 h-3.5" />
+                              <span>COMPRA (CALL)</span>
+                            </>
+                          ) : (
+                            <>
+                              <ArrowDownRight className="w-3.5 h-3.5" />
+                              <span>VENDA (PUT)</span>
+                            </>
+                          )}
                         </span>
                       </div>
-                      <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-amber-500 text-neutral-950 shadow-[0_0_8px_rgba(245,158,11,0.6)]">
-                        VALIDAÇÃO AOS 00:08
-                      </span>
+                      <div className="flex items-center justify-between px-3 py-2">
+                        <span className="text-neutral-400">Probabilidade de Acerto</span>
+                        <span className="font-black text-cyan-400 font-mono">{activeSignalInfo.score}%</span>
+                      </div>
+                      <div className="flex items-center justify-between px-3 py-2">
+                        <span className="text-neutral-400">Gale</span>
+                        <span className="font-bold text-amber-400">
+                          {martingaleMode === 'NONE' ? 'Sem Gale' : martingaleMode === 'G1' ? 'Até G1' : 'Até G2'}
+                        </span>
+                      </div>
                     </div>
 
-                    {/* Direção e Horário Previsto Resumidos */}
-                    <div className="py-2 text-center space-y-1">
-                      <div className="flex items-center justify-center gap-2.5">
-                        {activeSignalInfo.dominantDirection === 'CALL' ? (
-                          <>
-                            <TrendingUp className="w-8 h-8 text-amber-400" />
-                            <span className="text-2xl font-black text-amber-300">
-                              PREPARAR: COMPRA (CALL)
-                            </span>
-                          </>
-                        ) : (
-                          <>
-                            <TrendingDown className="w-8 h-8 text-amber-400" />
-                            <span className="text-2xl font-black text-amber-300">
-                              PREPARAR: VENDA (PUT)
-                            </span>
-                          </>
-                        )}
-                      </div>
-                      <div className="text-[11px] text-neutral-300 font-bold">
-                        Horário Previsto: <span className="text-amber-300 font-mono">{activeSignalInfo.entryTimeFormatted}</span>
-                      </div>
-                      <p className="text-[10px] text-neutral-400">
-                        {activeSignalInfo.dominantCount}/10 indicadores a favor • Confirmação ou Rejeição aos 00:08
-                      </p>
-                    </div>
-
-                    {/* CRONÔMETRO GIGANTE ATÉ A CONFIRMAÇÃO DOS 00:08 */}
-                    <div className="p-3 rounded-xl bg-black/60 border border-amber-500/30 text-center space-y-1">
-                      <span className="text-[9px] uppercase tracking-widest text-neutral-400 block font-bold">
-                        TEMPO RESTANTE DA VELA ATUAL
-                      </span>
-                      <div className="text-5xl font-mono font-black text-amber-300 tracking-wider drop-shadow-[0_0_20px_rgba(245,158,11,0.8)]">
-                        {formattedCountdown}
-                      </div>
-                      <span className="text-[9px] text-neutral-400 block">
-                        Faltam <strong className="text-cyan-300">{Math.max(0, activeSignalInfo.remainingSeconds - 8)}s</strong> para a avaliação dos 00:08
-                      </span>
-                    </div>
-
-                    {/* Rastreador de Order Flow do Pré-Alerta */}
-                    <div className="p-2.5 rounded-xl bg-black/60 border border-amber-500/30 space-y-1.5">
+                    <div className="px-3 py-2 rounded-xl bg-black/45 border border-neutral-800/90 space-y-1.5">
                       <div className="flex items-center justify-between text-[10px]">
                         <span className="text-neutral-300">
-                          Força {activeSignalInfo.dominantDirection === 'CALL' ? 'Compradora' : 'Vendedora'}: <strong className={activeSignalInfo.hasOrderFlow ? 'text-emerald-400' : 'text-amber-300'}>{activeSignalInfo.currentOrderFlow}%</strong>
+                          Order Flow: <strong className={activeSignalInfo.hasOrderFlow ? 'text-emerald-400' : 'text-amber-300'}>{activeSignalInfo.currentOrderFlow}%</strong>
                         </span>
                         <span className="text-neutral-400">
-                          Exigido p/ Confirmação: <strong className="text-cyan-300">&gt;{activeSignalInfo.requiredOrderFlow}%</strong>
+                          Validação aos <strong className="text-cyan-300">00:08</strong>
                         </span>
                       </div>
-                      <div className="w-full bg-neutral-800 rounded-full h-2 overflow-hidden relative">
+                      <div className="w-full bg-neutral-800 rounded-full h-1.5 overflow-hidden">
                         <div
-                          className={`h-full rounded-full transition-all duration-300 ${activeSignalInfo.hasOrderFlow ? 'bg-emerald-400' : 'bg-amber-400'
-                            }`}
+                          className={`h-full rounded-full transition-all duration-300 ${activeSignalInfo.hasOrderFlow ? 'bg-emerald-400' : 'bg-amber-400'}`}
                           style={{ width: `${Math.min(100, activeSignalInfo.currentOrderFlow)}%` }}
                         />
                       </div>
-                      <p className="text-[9px] text-neutral-400 text-center">
-                        {activeSignalInfo.hasOrderFlow
-                          ? `🟢 Order flow no alvo! Se mantiver até os 00:08, o sinal será confirmado para a próxima vela.`
-                          : `⏳ Faltam ${Math.max(0, activeSignalInfo.requiredOrderFlow - activeSignalInfo.currentOrderFlow)}% de força para validar aos 00:08 no modo ${activeSignalInfo.modeName}.`}
-                      </p>
                     </div>
                   </div>
                 ) : activeSignalInfo.stage === 'CANCELLED' ? (
@@ -2378,8 +2642,8 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
                       </div>
                       <div className="flex items-center gap-1.5">
                         <span className={`text-[9px] font-mono font-black px-2.5 py-1 rounded-full border shadow-sm ${activeSignalInfo.isSniper
-                            ? 'bg-cyan-950/80 text-cyan-300 border-cyan-500/40 shadow-[0_0_10px_rgba(6,182,212,0.25)]'
-                            : 'bg-amber-950/80 text-amber-300 border-amber-500/40 shadow-[0_0_10px_rgba(245,158,11,0.25)]'
+                          ? 'bg-cyan-950/80 text-cyan-300 border-cyan-500/40 shadow-[0_0_10px_rgba(6,182,212,0.25)]'
+                          : 'bg-amber-950/80 text-amber-300 border-amber-500/40 shadow-[0_0_10px_rgba(245,158,11,0.25)]'
                           }`}>
                           {activeSignalInfo.modeName}
                         </span>
@@ -2398,7 +2662,7 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
                           <div className="absolute inset-1 rounded-full border border-cyan-500/20" />
                           <div className="absolute inset-3 rounded-full border border-dashed border-cyan-400/40" />
                           <div className="absolute inset-6 rounded-full border border-cyan-500/20" />
-                          
+
                           {/* Eixos Azimute / Crosshair */}
                           <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
                             <div className="w-full h-[1px] bg-cyan-500/20" />
@@ -2567,10 +2831,10 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
                             <div
                               key={i}
                               className={`py-1.5 px-1 rounded-lg text-center border font-mono transition-all ${isCall
-                                  ? 'bg-emerald-950/60 border-emerald-500/50 text-emerald-300 shadow-[0_0_6px_rgba(16,185,129,0.2)]'
-                                  : isPut
-                                    ? 'bg-rose-950/60 border-rose-500/50 text-rose-300 shadow-[0_0_6px_rgba(244,63,94,0.2)]'
-                                    : 'bg-black/50 border-neutral-800/80 text-neutral-400'
+                                ? 'bg-emerald-950/60 border-emerald-500/50 text-emerald-300 shadow-[0_0_6px_rgba(16,185,129,0.2)]'
+                                : isPut
+                                  ? 'bg-rose-950/60 border-rose-500/50 text-rose-300 shadow-[0_0_6px_rgba(244,63,94,0.2)]'
+                                  : 'bg-black/50 border-neutral-800/80 text-neutral-400'
                                 }`}
                             >
                               <div className="text-[7.5px] uppercase tracking-wider opacity-70 truncate font-semibold">
@@ -2608,8 +2872,8 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
                     type="button"
                     onClick={onToggleAnalysis}
                     className={`w-full py-4 px-4 rounded-2xl font-mono font-black text-xs sm:text-sm uppercase tracking-wider flex items-center justify-center gap-2.5 transition-all cursor-pointer active:scale-[0.98] shadow-2xl group ${isAnalyzing
-                        ? 'bg-gradient-to-r from-rose-600 via-rose-700 to-rose-600 hover:from-rose-500 hover:to-rose-600 text-white border-2 border-rose-400 shadow-[0_0_25px_rgba(244,63,94,0.5)]'
-                        : 'bg-gradient-to-r from-emerald-500 via-cyan-500 to-emerald-500 hover:from-emerald-400 hover:to-cyan-400 text-neutral-950 border-2 border-emerald-300 shadow-[0_0_25px_rgba(16,185,129,0.5)]'
+                      ? 'bg-gradient-to-r from-rose-600 via-rose-700 to-rose-600 hover:from-rose-500 hover:to-rose-600 text-white border-2 border-rose-400 shadow-[0_0_25px_rgba(244,63,94,0.5)]'
+                      : 'bg-gradient-to-r from-emerald-500 via-cyan-500 to-emerald-500 hover:from-emerald-400 hover:to-cyan-400 text-neutral-950 border-2 border-emerald-300 shadow-[0_0_25px_rgba(16,185,129,0.5)]'
                       }`}
                   >
                     {isAnalyzing ? (
@@ -2789,22 +3053,22 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
                 <div
                   onClick={() => setActiveTab('sinal')}
                   className={`p-2.5 rounded-xl border flex items-center justify-between cursor-pointer transition-all ${activeSignalInfo.stage === 'CONFIRMED'
-                      ? activeSignalInfo.direction === 'CALL'
-                        ? 'bg-emerald-950/70 border-emerald-500 shadow-[0_0_15px_rgba(16,185,129,0.3)]'
-                        : 'bg-rose-950/70 border-rose-500 shadow-[0_0_15px_rgba(244,63,94,0.3)]'
-                      : activeSignalInfo.stage === 'PRE_ALERT'
-                        ? 'bg-amber-950/70 border-amber-500 shadow-[0_0_15px_rgba(245,158,11,0.3)]'
-                        : activeSignalInfo.stage === 'CANCELLED'
-                          ? 'bg-rose-950/40 border-rose-500/50'
-                          : 'bg-black/60 border-neutral-800 hover:border-neutral-700'
+                    ? activeSignalInfo.direction === 'CALL'
+                      ? 'bg-emerald-950/70 border-emerald-500 shadow-[0_0_15px_rgba(16,185,129,0.3)]'
+                      : 'bg-rose-950/70 border-rose-500 shadow-[0_0_15px_rgba(244,63,94,0.3)]'
+                    : activeSignalInfo.stage === 'PRE_ALERT'
+                      ? 'bg-amber-950/70 border-amber-500 shadow-[0_0_15px_rgba(245,158,11,0.3)]'
+                      : activeSignalInfo.stage === 'CANCELLED'
+                        ? 'bg-rose-950/40 border-rose-500/50'
+                        : 'bg-black/60 border-neutral-800 hover:border-neutral-700'
                     }`}
                 >
                   <div className="flex items-center gap-2">
                     <Zap className={`w-4 h-4 ${activeSignalInfo.stage === 'CONFIRMED'
-                        ? activeSignalInfo.direction === 'CALL' ? 'text-emerald-400' : 'text-rose-400'
-                        : activeSignalInfo.stage === 'PRE_ALERT'
-                          ? 'text-amber-400 animate-pulse'
-                          : 'text-neutral-500'
+                      ? activeSignalInfo.direction === 'CALL' ? 'text-emerald-400' : 'text-rose-400'
+                      : activeSignalInfo.stage === 'PRE_ALERT'
+                        ? 'text-amber-400 animate-pulse'
+                        : 'text-neutral-500'
                       }`} />
                     <div>
                       <span className="text-[10px] font-bold text-white block">
@@ -3248,8 +3512,8 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
                     type="button"
                     onClick={() => setChartViewMode('POC_CHART')}
                     className={`flex-1 py-1.5 px-2.5 rounded-lg text-xs font-mono transition-all flex items-center justify-center gap-1.5 cursor-pointer ${chartViewMode === 'POC_CHART'
-                        ? 'bg-amber-500 text-neutral-950 font-black shadow-[0_0_12px_rgba(245,158,11,0.5)] border border-amber-300'
-                        : 'text-neutral-400 hover:text-white hover:bg-neutral-900/60 font-bold'
+                      ? 'bg-amber-500 text-neutral-950 font-black shadow-[0_0_12px_rgba(245,158,11,0.5)] border border-amber-300'
+                      : 'text-neutral-400 hover:text-white hover:bg-neutral-900/60 font-bold'
                       }`}
                   >
                     <span className={`w-2 h-2 rounded-full ${chartViewMode === 'POC_CHART' ? 'bg-neutral-950' : 'bg-amber-400 animate-pulse'}`} />
@@ -3259,8 +3523,8 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
                     type="button"
                     onClick={() => setChartViewMode('TRADINGVIEW')}
                     className={`flex-1 py-1.5 px-2.5 rounded-lg text-xs font-mono transition-all flex items-center justify-center gap-1.5 cursor-pointer ${chartViewMode === 'TRADINGVIEW'
-                        ? 'bg-cyan-500 text-neutral-950 font-black shadow-[0_0_12px_rgba(6,182,212,0.5)] border border-cyan-300'
-                        : 'text-neutral-400 hover:text-white hover:bg-neutral-900/60 font-bold'
+                      ? 'bg-cyan-500 text-neutral-950 font-black shadow-[0_0_12px_rgba(6,182,212,0.5)] border border-cyan-300'
+                      : 'text-neutral-400 hover:text-white hover:bg-neutral-900/60 font-bold'
                       }`}
                   >
                     <span className={`w-2 h-2 rounded-full ${chartViewMode === 'TRADINGVIEW' ? 'bg-neutral-950' : 'bg-cyan-400 animate-pulse'}`} />
@@ -3280,11 +3544,7 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
                       resistance={srLevels.topo}
                       support={srLevels.fundo}
                       height={430}
-                      projectedSignal={{
-                        direction: activePreAlert?.direction || (indicatorConsensus.bias === 'NEUTRO' ? (technicalData.majorTrend.status === 'ALTA' ? 'CALL' : 'PUT') : indicatorConsensus.bias),
-                        confidence: activePreAlert?.confidence || (indicatorConsensus.bias === 'CALL' ? indicatorConsensus.callPercent : indicatorConsensus.bias === 'PUT' ? indicatorConsensus.putPercent : 68),
-                        strategyName: activePreAlert?.strategyName || 'Consenso IA',
-                      }}
+                      projectedSignal={quantProjectedSignal}
                     />
                   </div>
                 ) : (
@@ -3685,6 +3945,211 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
                 )}
               </div>
             )}
+
+            {/* TAB 4: CONFIG - PRÉ-ALERTA, MARTINGALE, PERFIL E ATIVOS MONITORADOS */}
+            {activeTab === 'config' && (
+              <div className="space-y-3.5 font-mono text-xs">
+                {/* 1. Pré-Alerta (segundos antes) */}
+                <div className="space-y-1.5">
+                  <span className="text-[11px] text-neutral-300 font-bold block">
+                    Pré-Alerta (segundos antes)
+                  </span>
+                  <div className="grid grid-cols-4 gap-1 bg-black/50 p-1 rounded-xl border border-neutral-800">
+                    {([10, 15, 20, 30] as const).map((sec) => (
+                      <button
+                        key={sec}
+                        type="button"
+                        onClick={() => handleSetPreAlertSeconds(sec)}
+                        className={`py-1.5 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${preAlertSeconds === sec
+                            ? 'bg-neutral-800 text-white border border-neutral-600 shadow-sm'
+                            : 'text-neutral-400 hover:text-white'
+                          }`}
+                      >
+                        {sec}s
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* 2. Martingale */}
+                <div className="space-y-1.5">
+                  <span className="text-[11px] text-neutral-300 font-bold block">
+                    Martingale
+                  </span>
+                  <div className="grid grid-cols-3 gap-1 bg-black/50 p-1 rounded-xl border border-neutral-800">
+                    {([
+                      { id: 'NONE', label: 'Sem Gale' },
+                      { id: 'G1', label: 'Até G1' },
+                      { id: 'G2', label: 'Até G2' },
+                    ] as const).map((g) => (
+                      <button
+                        key={g.id}
+                        type="button"
+                        onClick={() => handleSetMartingaleMode(g.id)}
+                        className={`py-1.5 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${martingaleMode === g.id
+                            ? 'bg-neutral-800 text-white border border-neutral-600 shadow-sm'
+                            : 'text-neutral-400 hover:text-white'
+                          }`}
+                      >
+                        {g.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* 3. Perfil de Confluência */}
+                <div className="space-y-1.5">
+                  <span className="text-[11px] text-neutral-300 font-bold block">
+                    Perfil de Confluência
+                  </span>
+                  <div className="grid grid-cols-3 gap-1 bg-black/50 p-1 rounded-xl border border-neutral-800">
+                    {([
+                      { id: 'CONSERVADORA', label: 'Conserv.' },
+                      { id: 'MODERADA', label: 'Moderado' },
+                      { id: 'AGRESSIVA', label: 'Agressivo' },
+                    ] as const).map((p) => {
+                      const activeProf = settings.analysisProfile || 'CONSERVADORA';
+                      const isSel = activeProf === p.id;
+                      return (
+                        <button
+                          key={p.id}
+                          type="button"
+                          onClick={() => onSelectAnalysisProfile && onSelectAnalysisProfile(p.id)}
+                          className={`py-1.5 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${isSel
+                              ? 'bg-neutral-800 text-white border border-neutral-600 shadow-sm'
+                              : 'text-neutral-400 hover:text-white'
+                            }`}
+                        >
+                          {p.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* 4. Ativos Monitorados pela IA */}
+                <div className="space-y-2.5 pt-1">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] text-neutral-200 font-bold">
+                      Ativos Monitorados ({monitoredAssets.length}/12)
+                    </span>
+                    <span className="text-[9px] text-cyan-400 font-bold">
+                      Multi-Ativo IA
+                    </span>
+                  </div>
+
+                  {/* Forex Maiores */}
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between text-[10px]">
+                      <span className="text-cyan-400 font-bold">Forex Maiores</span>
+                      <span className="text-neutral-500">TradingView · OANDA</span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {['EUR/USD', 'GBP/USD', 'USD/JPY', 'AUD/USD'].map((sym) => {
+                        const isMonitored = monitoredAssets.includes(sym);
+                        return (
+                          <button
+                            key={sym}
+                            type="button"
+                            onClick={() => toggleMonitoredAsset(sym)}
+                            className={`py-2 px-2.5 rounded-xl text-left text-[11px] font-mono border transition-all cursor-pointer ${isMonitored
+                                ? 'bg-cyan-950/35 border-cyan-500/70 text-white font-bold shadow-[0_0_10px_rgba(6,182,212,0.18)]'
+                                : 'bg-black/40 border-neutral-800/90 text-neutral-400 hover:text-neutral-200 hover:border-neutral-700'
+                              }`}
+                          >
+                            {sym}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Forex Menores */}
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between text-[10px]">
+                      <span className="text-cyan-400 font-bold">Forex Menores</span>
+                      <span className="text-neutral-500">TradingView · OANDA</span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {['USD/CAD', 'EUR/JPY', 'GBP/JPY'].map((sym) => {
+                        const isMonitored = monitoredAssets.includes(sym);
+                        return (
+                          <button
+                            key={sym}
+                            type="button"
+                            onClick={() => toggleMonitoredAsset(sym)}
+                            className={`py-2 px-2.5 rounded-xl text-left text-[11px] font-mono border transition-all cursor-pointer ${isMonitored
+                                ? 'bg-cyan-950/35 border-cyan-500/70 text-white font-bold shadow-[0_0_10px_rgba(6,182,212,0.18)]'
+                                : 'bg-black/40 border-neutral-800/90 text-neutral-400 hover:text-neutral-200 hover:border-neutral-700'
+                              }`}
+                          >
+                            {sym}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Criptomoedas */}
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between text-[10px]">
+                      <span className="text-cyan-400 font-bold">Criptomoedas</span>
+                      <span className="text-neutral-500">TradingView · BYBIT</span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {['BTC/USD', 'ETH/USD', 'SOL/USD', 'BNB/USD', 'XRP/USD'].map((sym) => {
+                        const isMonitored = monitoredAssets.includes(sym);
+                        return (
+                          <button
+                            key={sym}
+                            type="button"
+                            onClick={() => toggleMonitoredAsset(sym)}
+                            className={`py-2 px-2.5 rounded-xl text-left text-[11px] font-mono border transition-all cursor-pointer ${isMonitored
+                                ? 'bg-cyan-950/35 border-cyan-500/70 text-white font-bold shadow-[0_0_10px_rgba(6,182,212,0.18)]'
+                                : 'bg-black/40 border-neutral-800/90 text-neutral-400 hover:text-neutral-200 hover:border-neutral-700'
+                              }`}
+                          >
+                            {sym}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+
+                {/* 5. Botões de Teste Rápido */}
+                <div className="grid grid-cols-2 gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={handleTestPreAlert}
+                    className="py-2 px-2.5 rounded-xl bg-black/50 hover:bg-neutral-900 border border-neutral-800 hover:border-amber-500/50 text-neutral-200 font-bold text-[11px] transition-all cursor-pointer active:scale-95"
+                  >
+                    Testar Pré-Alerta
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleTestEntry}
+                    className="py-2 px-2.5 rounded-xl bg-black/50 hover:bg-neutral-900 border border-neutral-800 hover:border-cyan-500/50 text-neutral-200 font-bold text-[11px] transition-all cursor-pointer active:scale-95"
+                  >
+                    Testar Entrada
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Barra Inferior Compacta do Terminal (Placar + Gale) */}
+          <div className="px-3.5 py-2 bg-neutral-950/90 border-t border-neutral-800/80 flex items-center justify-between text-[11px] font-mono">
+            <div className="flex items-center gap-1.5">
+              <span className="text-emerald-400 font-bold">{scoreboard.wins}W</span>
+              <span className="text-neutral-600">/</span>
+              <span className="text-rose-400 font-bold">{scoreboard.losses}L</span>
+              <span className="text-neutral-500">·</span>
+              <span className="text-white font-bold">{winRate}%</span>
+            </div>
+            <span className="text-neutral-400 text-[10.5px]">
+              {martingaleMode === 'NONE' ? 'Gale Off' : martingaleMode === 'G1' ? 'Até G1' : 'Até G2'}
+            </span>
           </div>
         </div>
       )}
