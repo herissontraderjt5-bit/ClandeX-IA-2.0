@@ -57,7 +57,9 @@ import {
   Target,
   Cpu,
   GripVertical,
+  Wallet,
 } from 'lucide-react';
+import { ManagementTab } from './ManagementTab';
 import { notificationService } from '../services/notificationService';
 import {
   Asset,
@@ -490,8 +492,8 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
     };
   }, [isDragging, position]);
 
-  // HUD Tabs: 'sinal', 'indicadores', 'grafico' e 'config'
-  const [activeTab, setActiveTab] = useState<'sinal' | 'indicadores' | 'grafico' | 'config'>('sinal');
+  // HUD Tabs: 'sinal', 'indicadores', 'gestao' e 'config'
+  const [activeTab, setActiveTab] = useState<'sinal' | 'indicadores' | 'gestao' | 'config'>('sinal');
   const [chartViewMode, setChartViewMode] = useState<'POC_CHART' | 'TRADINGVIEW'>('POC_CHART');
 
   // Configurações do Terminal: Tempo de Pré-Alerta, Martingale e Ativos Monitorados pela IA
@@ -1879,14 +1881,14 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
             </button>
 
             <button
-              onClick={() => setActiveTab('grafico')}
-              className={`flex-1 py-2 px-1.5 rounded-xl font-mono text-[11px] font-bold flex items-center justify-center gap-1 transition-all cursor-pointer whitespace-nowrap min-w-0 ${activeTab === 'grafico'
+              onClick={() => setActiveTab('gestao')}
+              className={`flex-1 py-2 px-1.5 rounded-xl font-mono text-[11px] font-bold flex items-center justify-center gap-1 transition-all cursor-pointer whitespace-nowrap min-w-0 ${activeTab === 'gestao'
                 ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/50 shadow-[0_0_12px_rgba(6,182,212,0.25)]'
                 : 'text-neutral-400 hover:text-white hover:bg-neutral-900/60'
                 }`}
             >
-              <BarChart3 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-              <span>Gráfico</span>
+              <Wallet className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+              <span>Gestão</span>
             </button>
 
             <button
@@ -3022,161 +3024,8 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
             )}
 
             {/* TAB 2: PÁGINA DE GRÁFICO OFICIAL COM VELAS + POC E TRADINGVIEW */}
-            {activeTab === 'grafico' && (
-              <div className="space-y-3 font-mono">
-                {/* 1. Header do Gráfico: Ativo, Timeframe e Cotação ao Vivo */}
-                <div className="p-3 bg-gradient-to-r from-[#0c1322] via-[#09101f] to-neutral-950 border border-cyan-500/40 rounded-2xl flex items-center justify-between shadow-xl">
-                  <div className="flex items-center gap-2.5">
-                    <div className="w-8 h-8 rounded-xl bg-cyan-500/20 border border-cyan-500/50 flex items-center justify-center text-cyan-400 shadow-[0_0_12px_rgba(6,182,212,0.3)]">
-                      <BarChart3 className="w-4 h-4 animate-pulse" />
-                    </div>
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <span className="text-xs font-black text-white tracking-wider">{asset.symbol}</span>
-                        <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-300 border border-cyan-500/40">
-                          {timeframe}
-                        </span>
-                      </div>
-                      <span className="text-[9.5px] text-cyan-400 font-bold flex items-center gap-1">
-                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping inline-block" />
-                        {chartViewMode === 'POC_CHART' ? 'Gráfico Footprint • Velas com POC' : `TradingView Oficial • ${asset.tvSymbol}`}
-                      </span>
-                    </div>
-                  </div>
-
-                  <div className="text-right">
-                    <div className="flex items-center gap-1.5 justify-end">
-                      <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
-                      <span className="text-[14px] font-black font-mono text-cyan-300 tracking-wider">
-                        {srLevels.curPrice.toFixed(srLevels.decimals)}
-                      </span>
-                    </div>
-                    <span className="text-[9px] text-neutral-400 uppercase">Cotação Atual</span>
-                  </div>
-                </div>
-
-                {/* Seletor de Modo do Gráfico: Velas + POC vs TradingView */}
-                <div className="flex items-center gap-1.5 bg-black/70 p-1 rounded-xl border border-neutral-800 shadow-md">
-                  <button
-                    type="button"
-                    onClick={() => setChartViewMode('POC_CHART')}
-                    className={`flex-1 py-1.5 px-2.5 rounded-lg text-xs font-mono transition-all flex items-center justify-center gap-1.5 cursor-pointer ${chartViewMode === 'POC_CHART'
-                      ? 'bg-amber-500 text-neutral-950 font-black shadow-[0_0_12px_rgba(245,158,11,0.5)] border border-amber-300'
-                      : 'text-neutral-400 hover:text-white hover:bg-neutral-900/60 font-bold'
-                      }`}
-                  >
-                    <span className={`w-2 h-2 rounded-full ${chartViewMode === 'POC_CHART' ? 'bg-neutral-950' : 'bg-amber-400 animate-pulse'}`} />
-                    <span>🎯 Velas com POC (Footprint)</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setChartViewMode('TRADINGVIEW')}
-                    className={`flex-1 py-1.5 px-2.5 rounded-lg text-xs font-mono transition-all flex items-center justify-center gap-1.5 cursor-pointer ${chartViewMode === 'TRADINGVIEW'
-                      ? 'bg-cyan-500 text-neutral-950 font-black shadow-[0_0_12px_rgba(6,182,212,0.5)] border border-cyan-300'
-                      : 'text-neutral-400 hover:text-white hover:bg-neutral-900/60 font-bold'
-                      }`}
-                  >
-                    <span className={`w-2 h-2 rounded-full ${chartViewMode === 'TRADINGVIEW' ? 'bg-neutral-950' : 'bg-cyan-400 animate-pulse'}`} />
-                    <span>🌐 TradingView Oficial</span>
-                  </button>
-                </div>
-
-                {/* 2. Container do Gráfico: Velas com POC ou TradingView */}
-                {chartViewMode === 'POC_CHART' ? (
-                  <div className="w-full rounded-2xl overflow-hidden shadow-2xl relative">
-                    <LiveLevelChart
-                      key={`poc-${asset.symbol}-${timeframe}`}
-                      candles={activeCandles}
-                      asset={asset}
-                      timeframe={timeframe}
-                      currentPrice={srLevels.curPrice}
-                      resistance={srLevels.topo}
-                      support={srLevels.fundo}
-                      height={430}
-                      projectedSignal={quantProjectedSignal}
-                    />
-                  </div>
-                ) : (
-                  <div className="w-full h-[430px] rounded-2xl overflow-hidden border-2 border-neutral-800 bg-neutral-950 shadow-2xl relative">
-                    <TradingViewWidget
-                      key={`tv-${asset.symbol}-${timeframe}`}
-                      symbol={asset.tvSymbol}
-                      timeframe={timeframe}
-                      mode="CHART"
-                      className="w-full h-full"
-                    />
-                    <div className="absolute top-2 right-2 z-10 pointer-events-none flex items-center gap-2 bg-black/85 backdrop-blur-md px-2.5 py-1 rounded-lg border border-neutral-700/80 text-[10px] font-mono shadow-xl">
-                      <span className="text-rose-400 font-bold">TOPO: {srLevels.topo.toFixed(srLevels.decimals)}</span>
-                      <span className="text-neutral-600">|</span>
-                      <span className="text-emerald-400 font-bold">FUNDO: {srLevels.fundo.toFixed(srLevels.decimals)}</span>
-                    </div>
-                  </div>
-                )}
-
-                {/* 3. Região de Suporte e Resistência com Cotações Reais de Topos e Fundos */}
-                <div className="p-3.5 bg-neutral-950/90 border border-neutral-800 rounded-2xl space-y-2.5 shadow-xl">
-                  <div className="flex items-center justify-between border-b border-neutral-800/80 pb-2">
-                    <div className="flex items-center gap-2">
-                      <Layers className="w-4 h-4 text-cyan-400" />
-                      <span className="text-xs font-black text-white uppercase tracking-wider">
-                        SUPORTE & RESISTÊNCIA • MARCAÇÃO DE TOPO E FUNDO
-                      </span>
-                    </div>
-                    <span className="text-[9px] font-bold px-2 py-0.5 rounded-full bg-neutral-900 border border-neutral-700 text-cyan-300">
-                      Pavio Real
-                    </span>
-                  </div>
-
-                  {/* CARD RESISTÊNCIA (TOPO REAL) */}
-                  <div className="p-3.5 rounded-xl bg-gradient-to-r from-rose-950/80 via-rose-900/30 to-black border-2 border-rose-500/80 shadow-[0_0_20px_rgba(244,63,94,0.25)] space-y-1.5">
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-2">
-                        <span className="w-2.5 h-2.5 rounded-full bg-rose-500 animate-pulse" />
-                        <span className="text-xs font-black text-rose-300 uppercase tracking-wider">
-                          🔴 RESISTÊNCIA (TOPO)
-                        </span>
-                      </div>
-                      <span className="text-[9px] font-black px-2 py-0.5 rounded bg-rose-500 text-white shadow-[0_0_8px_rgba(244,63,94,0.6)]">
-                        +{srLevels.distTopoPips.toFixed(1)} PIPS ACIMA
-                      </span>
-                    </div>
-
-                    <div className="flex items-baseline justify-between pt-1">
-                      <span className="text-2xl font-black font-mono text-white tracking-wider">
-                        {srLevels.topo.toFixed(srLevels.decimals)}
-                      </span>
-                      <span className="text-[10px] text-rose-300/80 font-bold">
-                        Pavio Máximo
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* CARD SUPORTE (FUNDO REAL) */}
-                  <div className="p-3.5 rounded-xl bg-gradient-to-r from-emerald-950/80 via-emerald-900/30 to-black border-2 border-emerald-500/80 shadow-[0_0_20px_rgba(16,185,129,0.25)] space-y-1.5">
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-2">
-                        <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse" />
-                        <span className="text-xs font-black text-emerald-300 uppercase tracking-wider">
-                          🟢 SUPORTE (FUNDO)
-                        </span>
-                      </div>
-                      <span className="text-[9px] font-black px-2 py-0.5 rounded bg-emerald-500 text-black shadow-[0_0_8px_rgba(16,185,129,0.6)]">
-                        -{srLevels.distFundoPips.toFixed(1)} PIPS ABAIXO
-                      </span>
-                    </div>
-
-                    <div className="flex items-baseline justify-between pt-1">
-                      <span className="text-2xl font-black font-mono text-white tracking-wider">
-                        {srLevels.fundo.toFixed(srLevels.decimals)}
-                      </span>
-                      <span className="text-[10px] text-emerald-300/80 font-bold">
-                        Pavio Mínimo
-                      </span>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            )}
+            {/* TAB 2: GESTÃO DE BANCA (2x1 CONSERVADORA, ALAVANCAGEM & SISTEMA MENSAL) */}
+            {activeTab === 'gestao' && <ManagementTab />}
 
 
             {/* TAB 4: CONFIG - PRÉ-ALERTA, MARTINGALE, PERFIL E ATIVOS MONITORADOS */}
