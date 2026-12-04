@@ -331,6 +331,21 @@ export const ManagementTab: React.FC = () => {
             </span>
           </div>
         </div>
+
+        {/* DESTAQUE: SEU VALOR DO STOP DIÁRIO */}
+        <div className="p-2.5 rounded-xl bg-gradient-to-r from-rose-950/60 via-[#1a0b12] to-black border border-rose-500/45 flex items-center justify-between shadow-inner">
+          <div>
+            <span className="text-[10px] font-black text-rose-300 uppercase tracking-wider block">
+              Seu Stop Diário
+            </span>
+            <span className="text-[9px] text-neutral-400">
+              {fmtMoney(safeCapital)} ÷ {safeDays} {safeDays === 1 ? 'dia' : 'dias'}
+            </span>
+          </div>
+          <span className="text-lg font-black font-mono text-rose-300 drop-shadow-[0_0_8px_rgba(244,63,94,0.45)]">
+            {fmtMoney(dailyStop)}
+          </span>
+        </div>
       </div>
 
       {/* 2. SELETOR DE MODO DE GESTÃO: CONSERVADORA (2x1) VS ALAVANCAGEM */}
