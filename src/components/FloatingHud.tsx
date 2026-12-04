@@ -3256,6 +3256,45 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
                     Salvo automaticamente. Toda vez que abrir o sistema, carregará direto nesta plataforma.
                   </p>
                 </div>
+
+                {/* 7. App & Notificações (Baixar ClandeX IA + Ativar Notificações) */}
+                <div className="space-y-1.5 pt-2 border-t border-neutral-800/80">
+                  <span className="text-[11px] text-neutral-300 font-bold block">
+                    Aplicativo & Notificações
+                  </span>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={handleInstallApp}
+                      className="py-2.5 px-2.5 rounded-xl bg-gradient-to-r from-cyan-600/80 to-emerald-600/80 hover:from-cyan-500 hover:to-emerald-500 text-white border border-cyan-400/50 font-black text-[10.5px] flex items-center justify-center gap-1.5 transition-all cursor-pointer active:scale-95 shadow-[0_0_12px_rgba(6,182,212,0.25)]"
+                    >
+                      <Download className="w-3.5 h-3.5 shrink-0" />
+                      <span>Baixar ClandeX IA</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={handleRequestNotif}
+                      className={`py-2.5 px-2.5 rounded-xl font-black text-[10.5px] flex items-center justify-center gap-1.5 border transition-all cursor-pointer active:scale-95 ${
+                        notifPermission === 'granted'
+                          ? 'bg-emerald-950/60 border-emerald-500/60 text-emerald-300'
+                          : 'bg-amber-950/60 hover:bg-amber-900/70 border-amber-500/60 text-amber-300'
+                      }`}
+                    >
+                      {notifPermission === 'granted' ? (
+                        <>
+                          <BellRing className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                          <span>Notificações Ativas</span>
+                        </>
+                      ) : (
+                        <>
+                          <Bell className="w-3.5 h-3.5 text-amber-400 shrink-0 animate-pulse" />
+                          <span>Ativar Notificações</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </div>
               </div>
             )}
           </div>

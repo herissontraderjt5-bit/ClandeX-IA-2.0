@@ -19,7 +19,18 @@ import {
   Flame,
   Check,
   Ban,
+  BellRing,
+  Send,
+  Image as ImageIcon,
+  Upload,
 } from 'lucide-react';
+import {
+  AdminBroadcastMessage,
+  compressImageFileToDataUrl,
+  fetchAdminBroadcasts,
+  sendAdminBroadcast,
+  deleteAdminBroadcast,
+} from '../services/broadcastService';
 import { MemberRecord } from '../types/trading';
 import {
   fetchMembersRegistry,
@@ -80,6 +91,58 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   const [searchFilter, setSearchFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'ONLINE' | 'ACTIVE' | 'EXPIRED'>('ALL');
 
+  // Envio de Notificação / Mensagem com Imagem para todos os usuários do App
+  const [bcTitle, setBcTitle] = useState('📢 Comunicado ClandeX-IA');
+  const [bcMessage, setBcMessage] = useState('');
+  const [bcImage, setBcImage] = useState<string>('');
+  const [isSendingBroadcast, setIsSendingBroadcast] = useState(false);
+  const [broadcastsList, setBroadcastsList] = useState<AdminBroadcastMessage[]>([]);
+
+  const loadBroadcasts = async () => {
+    const list = await fetchAdminBroadcasts();
+    setBroadcastsList(list);
+  };
+
+  const handleBroadcastImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const dataUrl = await compressImageFileToDataUrl(file);
+      setBcImage(dataUrl);
+    } catch (err: any) {
+      setActionMessage({ type: 'error', text: err?.message || 'Erro ao carregar imagem.' });
+    }
+  };
+
+  const handleSendBroadcast = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setIsSendingBroadcast(true);
+    setActionMessage(null);
+    const res = await sendAdminBroadcast({
+      title: bcTitle,
+      message: bcMessage,
+      imageDataUrl: bcImage || undefined,
+      senderEmail: adminEmail,
+    });
+    setIsSendingBroadcast(false);
+    if (res.success) {
+      setBcMessage('');
+      setBcImage('');
+      setActionMessage({
+        type: 'success',
+        text: 'Notificação enviada! Todos os usuários com o app instalado/aberto receberão a mensagem e imagem.',
+      });
+      await loadBroadcasts();
+    } else {
+      setActionMessage({ type: 'error', text: res.error || 'Falha ao enviar notificação.' });
+    }
+  };
+
+  const handleDeleteBroadcast = async (id: string) => {
+    const updated = await deleteAdminBroadcast(id);
+    setBroadcastsList(updated);
+  };
+
   const fetchMembers = async () => {
     setLoading(true);
     try {
@@ -103,6 +166,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   useEffect(() => {
     if (isOpen) {
       fetchMembers();
+      loadBroadcasts();
       setActionMessage(null);
       setTestResult(null);
 
@@ -558,6 +622,127 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                 </div>
               )}
             </div>
+          </div>
+
+          {/* 2.5. Central de Notificações Globais (Mensagem + Imagem para todos os usuários com App) */}
+          <div className="p-4 bg-gradient-to-b from-cyan-950/25 via-neutral-900/90 to-black border border-cyan-500/40 rounded-2xl space-y-3">
+            <div className="flex items-center justify-between flex-wrap gap-2">
+              <div className="flex items-center gap-2 text-cyan-300 font-bold">
+                <BellRing className="w-4 h-4 text-cyan-400 animate-pulse" />
+                <span>Enviar Notificação / Mensagem Global (Todos os Usuários do App)</span>
+              </div>
+              <span className="text-[10px] px-2 py-0.5 rounded-full bg-cyan-950/70 border border-cyan-500/40 text-cyan-300">
+                Push + Banner no App
+              </span>
+            </div>
+
+            <form onSubmit={handleSendBroadcast} className="space-y-2.5">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                <input
+                  type="text"
+                  value={bcTitle}
+                  onChange={(e) => setBcTitle(e.target.value)}
+                  placeholder="Título da notificação"
+                  className="w-full bg-black/70 border border-neutral-700 rounded-xl px-3 py-2 text-white placeholder:text-neutral-600 outline-none focus:border-cyan-400"
+                />
+
+                <div className="flex items-center gap-2">
+                  <label className="flex-1 flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-black/70 hover:bg-neutral-900 border border-neutral-700 hover:border-cyan-400 text-cyan-300 text-[11px] font-bold cursor-pointer transition-colors">
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>{bcImage ? 'Trocar Imagem Anexada' : 'Anexar Imagem (Foto/Print)'}</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={handleBroadcastImageUpload}
+                      className="hidden"
+                    />
+                  </label>
+                  {bcImage && (
+                    <button
+                      type="button"
+                      onClick={() => setBcImage('')}
+                      className="px-2.5 py-2 rounded-xl bg-rose-950/60 hover:bg-rose-900/70 border border-rose-500/40 text-rose-300 text-[11px] font-bold cursor-pointer"
+                    >
+                      Remover
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <textarea
+                rows={2}
+                value={bcMessage}
+                onChange={(e) => setBcMessage(e.target.value)}
+                placeholder="Digite a mensagem que será enviada para todos os usuários..."
+                className="w-full bg-black/70 border border-neutral-700 rounded-xl px-3 py-2 text-white placeholder:text-neutral-600 outline-none focus:border-cyan-400 resize-none"
+              />
+
+              {bcImage && (
+                <div className="p-2 bg-black/60 border border-cyan-500/30 rounded-xl flex items-center gap-3">
+                  <img
+                    src={bcImage}
+                    alt="Prévia do anexo"
+                    className="w-16 h-16 object-cover rounded-lg border border-neutral-700"
+                  />
+                  <div className="text-[10px] text-neutral-300">
+                    <span className="font-bold text-cyan-300 flex items-center gap-1">
+                      <ImageIcon className="w-3.5 h-3.5" />
+                      Imagem anexada pronta para envio
+                    </span>
+                    <span className="text-neutral-500 block mt-0.5">
+                      Será exibida na notificação e no aviso na tela de todos os clientes.
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={isSendingBroadcast}
+                className="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-cyan-500 to-emerald-500 hover:from-cyan-400 hover:to-emerald-400 text-neutral-950 font-black uppercase tracking-wider text-xs flex items-center justify-center gap-2 cursor-pointer transition-all disabled:opacity-50"
+              >
+                <Send className="w-3.5 h-3.5" />
+                <span>{isSendingBroadcast ? 'Enviando para todos...' : 'Enviar Mensagem & Imagem para Todos'}</span>
+              </button>
+            </form>
+
+            {broadcastsList.length > 0 && (
+              <div className="pt-2 border-t border-neutral-800 space-y-1.5">
+                <span className="text-[10px] text-neutral-400 font-bold uppercase block">
+                  Últimas Notificações Enviadas ({broadcastsList.length})
+                </span>
+                <div className="max-h-32 overflow-y-auto space-y-1.5 pr-1">
+                  {broadcastsList.slice(0, 5).map((item) => (
+                    <div
+                      key={item.id}
+                      className="p-2 rounded-xl bg-black/60 border border-neutral-800 flex items-center justify-between gap-2 text-[10px]"
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        {item.imageDataUrl && (
+                          <img
+                            src={item.imageDataUrl}
+                            alt=""
+                            className="w-8 h-8 rounded object-cover border border-neutral-700 shrink-0"
+                          />
+                        )}
+                        <div className="min-w-0">
+                          <span className="font-bold text-white block truncate">{item.title}</span>
+                          <span className="text-neutral-400 block truncate">{item.message || '(Somente imagem)'}</span>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteBroadcast(item.id)}
+                        className="p-1 text-neutral-500 hover:text-rose-400 cursor-pointer shrink-0"
+                        title="Excluir comunicado"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
 
           {/* 3. Tabela de Membros Cadastrados & Usuários Online */}

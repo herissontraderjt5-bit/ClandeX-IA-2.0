@@ -31,6 +31,7 @@ import {
   isSupabaseConfigured,
 } from './services/supabaseClient';
 import { recordUserHeartbeat, isMemberExpired, checkMemberAccessStatus } from './services/memberService';
+import { AdminBroadcastMessage, startBroadcastListener } from './services/broadcastService';
 
 const DEFAULT_SETTINGS: AppSettings = {
   weights: {
@@ -575,6 +576,15 @@ export default function App() {
     setBrokerReloadKey((prev) => prev + 1);
   }, []);
 
+  // Receptor Global de Notificações / Mensagens + Imagens enviadas pelo Painel ADM
+  const [activeBroadcast, setActiveBroadcast] = useState<AdminBroadcastMessage | null>(null);
+  useEffect(() => {
+    const stopListener = startBroadcastListener((msg) => {
+      setActiveBroadcast(msg);
+    });
+    return stopListener;
+  }, []);
+
   return (
     <div className="relative w-screen h-screen overflow-hidden bg-[#08090c] text-neutral-100 select-none">
       {/* BACKGROUND: Fullscreen Broker Trading Platform */}
@@ -699,6 +709,47 @@ export default function App() {
         adminEmail={userSession?.email || 'herisson.trader.jt5@gmail.com'}
         onLogout={handleLogout}
       />
+
+      {/* Aviso Global do Administrador (Mensagem + Imagem para todos os usuários do App) */}
+      {activeBroadcast && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
+          <div className="w-full max-w-md bg-[#0a0f1d] border-2 border-cyan-500/60 rounded-2xl shadow-[0_0_40px_rgba(6,182,212,0.35)] overflow-hidden font-mono">
+            <div className="px-4 py-3 bg-gradient-to-r from-cyan-950/90 to-neutral-950 border-b border-cyan-500/30 flex items-center justify-between">
+              <span className="text-xs font-black text-cyan-300 uppercase tracking-wider">
+                {activeBroadcast.title}
+              </span>
+              <button
+                type="button"
+                onClick={() => setActiveBroadcast(null)}
+                className="text-neutral-400 hover:text-white text-xs font-bold px-2 py-0.5 rounded bg-neutral-900 border border-neutral-700 cursor-pointer"
+              >
+                Fechar
+              </button>
+            </div>
+            <div className="p-4 space-y-3">
+              {activeBroadcast.imageDataUrl && (
+                <img
+                  src={activeBroadcast.imageDataUrl}
+                  alt="Comunicado ClandeX-IA"
+                  className="w-full max-h-72 object-contain rounded-xl border border-neutral-800 bg-black/60"
+                />
+              )}
+              {activeBroadcast.message && (
+                <p className="text-xs text-neutral-200 leading-relaxed whitespace-pre-wrap">
+                  {activeBroadcast.message}
+                </p>
+              )}
+              <button
+                type="button"
+                onClick={() => setActiveBroadcast(null)}
+                className="w-full py-2.5 rounded-xl bg-gradient-to-r from-cyan-500 to-emerald-500 hover:from-cyan-400 hover:to-emerald-400 text-neutral-950 font-black text-xs uppercase tracking-wider cursor-pointer"
+              >
+                Entendido
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
