@@ -478,8 +478,8 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
     };
   }, [isDragging, position]);
 
-  // HUD Tabs: 'sinal', 'indicadores', 'grafico', 'voz' e 'config'
-  const [activeTab, setActiveTab] = useState<'sinal' | 'indicadores' | 'grafico' | 'voz' | 'config'>('sinal');
+  // HUD Tabs: 'sinal', 'indicadores', 'grafico' e 'config'
+  const [activeTab, setActiveTab] = useState<'sinal' | 'indicadores' | 'grafico' | 'config'>('sinal');
   const [chartViewMode, setChartViewMode] = useState<'POC_CHART' | 'TRADINGVIEW'>('POC_CHART');
 
   // Configurações do Terminal: Tempo de Pré-Alerta, Martingale e Ativos Monitorados pela IA
@@ -1878,22 +1878,6 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
             </button>
 
             <button
-              onClick={() => setActiveTab('voz')}
-              className={`flex-1 py-2 px-1.5 rounded-xl font-mono text-[11px] font-bold flex items-center justify-center gap-1 transition-all cursor-pointer whitespace-nowrap min-w-0 ${activeTab === 'voz'
-                ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/50 shadow-[0_0_12px_rgba(6,182,212,0.25)]'
-                : 'text-neutral-400 hover:text-white hover:bg-neutral-900/60'
-                }`}
-            >
-              <Mic className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
-              <span>Voz 3D</span>
-              {liveVoice && liveVoice.status !== 'idle' ? (
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping shrink-0" />
-              ) : (
-                <span className="w-1.5 h-1.5 rounded-full bg-cyan-400/60 shrink-0" />
-              )}
-            </button>
-
-            <button
               onClick={() => setActiveTab('config')}
               className={`flex-1 py-2 px-1.5 rounded-xl font-mono text-[11px] font-bold flex items-center justify-center gap-1 transition-all cursor-pointer whitespace-nowrap min-w-0 ${activeTab === 'config'
                 ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/50 shadow-[0_0_12px_rgba(6,182,212,0.25)]'
@@ -1904,67 +1888,6 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
               <span>Config</span>
             </button>
           </div>
-
-          {/* Persistent Live Voice Audio Dock: Active across all tabs when turned on */}
-          {liveVoice && liveVoice.status !== 'idle' && (
-            <div className="flex items-center justify-between px-3 py-1.5 bg-gradient-to-r from-cyan-950/90 via-[#0a1222] to-neutral-950 border-b border-cyan-500/30 text-[10px] font-mono">
-              <div className="flex items-center gap-2">
-                <span
-                  className={`w-2 h-2 rounded-full ${liveVoice.status === 'speaking'
-                    ? 'bg-cyan-400 animate-ping'
-                    : liveVoice.status === 'listening'
-                      ? liveVoice.isMuted
-                        ? 'bg-amber-400'
-                        : 'bg-emerald-400 animate-pulse'
-                      : 'bg-amber-400 animate-pulse'
-                    }`}
-                />
-                <span className="font-bold text-white tracking-wide">
-                  {liveVoice.status === 'speaking'
-                    ? 'IA FALANDO...'
-                    : liveVoice.status === 'listening'
-                      ? liveVoice.isMuted
-                        ? 'MIC MUTADO'
-                        : 'IA OUVINDO...'
-                      : 'CONECTANDO...'}
-                </span>
-                <div className="flex items-center gap-0.5 h-2.5">
-                  {[6, 12, 16, 10, 6, 14, 8].map((h, i) => {
-                    const lvl = liveVoice.status === 'speaking' ? liveVoice.aiSpeechLevel : liveVoice.micLevel;
-                    const barH = Math.max(2.5, Math.round((h * Math.max(20, lvl)) / 100));
-                    return (
-                      <span
-                        key={i}
-                        className={`w-0.5 rounded-full transition-all duration-75 ${liveVoice.status === 'speaking' ? 'bg-cyan-400' : 'bg-emerald-400'
-                          }`}
-                        style={{ height: `${barH}px` }}
-                      />
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="flex items-center gap-1.5">
-                {liveVoice.status === 'listening' && (
-                  <button
-                    onClick={liveVoice.toggleMute}
-                    className={`px-2 py-0.5 rounded text-[9px] font-bold border transition-colors cursor-pointer ${liveVoice.isMuted
-                      ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
-                      : 'bg-neutral-800 text-neutral-300 border-neutral-700 hover:text-white'
-                      }`}
-                  >
-                    {liveVoice.isMuted ? 'Desmutar' : 'Mutar'}
-                  </button>
-                )}
-                <button
-                  onClick={liveVoice.disconnectSession}
-                  className="px-2 py-0.5 rounded bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 border border-rose-500/40 text-[9px] font-bold cursor-pointer transition-colors"
-                >
-                  DESLIGAR
-                </button>
-              </div>
-            </div>
-          )}
 
           <div className="p-3.5 space-y-3 text-xs max-h-[76vh] overflow-y-auto custom-scrollbar">
 
@@ -2107,56 +2030,6 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
                         Total: {totalTrades}
                       </div>
                     </div>
-                  </div>
-                </div>
-
-                {/* 2. STATUS BAR DO SCANNER: ATIVO & MODO OPERACIONAL ATIVO (COM SELETOR RÁPIDO) */}
-                <div className="p-2.5 bg-neutral-900/90 border border-neutral-800 rounded-2xl space-y-2 shadow-lg">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <div className={`w-2.5 h-2.5 rounded-full ${isAnalyzing ? 'bg-cyan-400 animate-ping' : 'bg-amber-400'}`} />
-                      <div>
-                        <span className="text-[10px] font-black text-white block uppercase tracking-wider">
-                          {isAnalyzing ? 'IA SCANNER ATIVO • ' : 'IA PAUSADA • '}
-                          <span className="text-cyan-300">{asset.symbol}</span>
-                        </span>
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setActiveTab('indicadores')}
-                      className="px-2 py-0.5 rounded-lg bg-black/60 border border-neutral-700/80 hover:border-cyan-400 text-[9px] font-bold text-cyan-300 flex items-center gap-1 transition-colors cursor-pointer"
-                      title="Acessar painel de 10 indicadores técnicos"
-                    >
-                      <span>10 Indicadores</span>
-                      <ChevronRight className="w-3 h-3" />
-                    </button>
-                  </div>
-
-                  {/* Seletor Rápido de Modo Operacional */}
-                  <div className="grid grid-cols-2 gap-1.5 pt-0.5">
-                    <button
-                      type="button"
-                      onClick={() => onSelectAnalysisProfile && onSelectAnalysisProfile('CONSERVADORA')}
-                      className={`py-1.5 px-2 rounded-xl text-center border font-mono transition-all cursor-pointer ${activeSignalInfo.isSniper
-                        ? 'bg-cyan-950/80 border-cyan-400 text-cyan-300 shadow-[0_0_10px_rgba(6,182,212,0.3)] font-black'
-                        : 'bg-black/50 border-neutral-800 text-neutral-400 hover:text-white'
-                        }`}
-                    >
-                      <div className="text-[10px] font-bold">🎯 Sniper</div>
-                      <div className="text-[8px] opacity-80">7/10 Ind • Flow &gt; 70%</div>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onSelectAnalysisProfile && onSelectAnalysisProfile('AGRESSIVA')}
-                      className={`py-1.5 px-2 rounded-xl text-center border font-mono transition-all cursor-pointer ${!activeSignalInfo.isSniper
-                        ? 'bg-amber-950/80 border-amber-400 text-amber-300 shadow-[0_0_10px_rgba(245,158,11,0.3)] font-black'
-                        : 'bg-black/50 border-neutral-800 text-neutral-400 hover:text-white'
-                        }`}
-                    >
-                      <div className="text-[10px] font-bold">⚡ Alavancagem</div>
-                      <div className="text-[8px] opacity-80">6/10 Ind • Flow &gt; 60%</div>
-                    </button>
                   </div>
                 </div>
 
@@ -2610,257 +2483,63 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
                     </div>
                   </div>
                 ) : (
-                  /* ESTÁGIO 0: RADAR INSTITUCIONAL AVANÇADO (QUANTITATIVO & ALTA PRECISÃO) */
-                  <div className="relative p-4 rounded-2xl border border-cyan-500/30 bg-gradient-to-b from-[#09111e] via-[#060a14] to-[#03060b] space-y-3.5 shadow-[0_0_35px_rgba(6,182,212,0.2)] overflow-hidden">
-                    {/* Efeito Cyber Laser Scanline em Loop Contínuo */}
+                  /* ESTÁGIO 0: VISUAL TECNOLÓGICO LIMPO — ANALISANDO ATIVOS AGUARDE! */
+                  <div className="relative p-5 rounded-2xl border border-cyan-500/30 bg-gradient-to-b from-[#09111e] via-[#060a14] to-[#03060b] shadow-[0_0_35px_rgba(6,182,212,0.18)] overflow-hidden">
+                    {/* Laser Scanline Contínuo */}
                     <div className="absolute inset-0 pointer-events-none overflow-hidden">
                       <div className="w-full h-[2px] bg-gradient-to-r from-transparent via-cyan-400/80 to-transparent shadow-[0_0_15px_rgba(6,182,212,0.8)] animate-scanline" />
                     </div>
 
-                    {/* Header Institucional com Status de Latência & Modo */}
-                    <div className="flex items-center justify-between pb-2 border-b border-cyan-500/20 relative z-10">
-                      <div className="flex items-center gap-2">
-                        <div className="relative w-5 h-5 flex items-center justify-center">
-                          <Radar className="w-4 h-4 text-cyan-400 animate-spin" style={{ animationDuration: '6s' }} />
-                          <span className="absolute inset-0 rounded-full border border-cyan-400/50 animate-ping opacity-40" />
+                    {/* Grid Tecnológico Sutil */}
+                    <div className="absolute inset-0 opacity-10 pointer-events-none bg-[radial-gradient(#06b6d4_1px,transparent_1px)] [background-size:14px_14px]" />
+
+                    <div className="relative z-10 flex flex-col items-center text-center space-y-4 py-2">
+                      {/* Sonar Tecnológico Animado */}
+                      <div className="relative w-28 h-28 rounded-full bg-[#040810] border border-cyan-500/45 flex items-center justify-center overflow-hidden shadow-[0_0_25px_rgba(6,182,212,0.28)]">
+                        <div className="absolute inset-1.5 rounded-full border border-cyan-500/20" />
+                        <div className="absolute inset-4 rounded-full border border-dashed border-cyan-400/45 animate-spin" style={{ animationDuration: '12s' }} />
+                        <div className="absolute inset-7 rounded-full border border-cyan-500/25" />
+
+                        <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+                          <div className="w-full h-[1px] bg-cyan-500/20" />
                         </div>
-                        <div>
-                          <div className="flex items-center gap-1.5">
-                            <span className="text-[11px] font-black uppercase tracking-wider text-cyan-200">
-                              RADAR INSTITUCIONAL
-                            </span>
-                            <span className="px-1.5 py-0.2 rounded text-[7.5px] font-black bg-cyan-950/90 text-cyan-300 border border-cyan-500/30">
-                              IA 2.0
-                            </span>
-                          </div>
-                          <span className="text-[8.5px] text-neutral-400 font-mono flex items-center gap-1">
-                            <span>SCANNER QUANTITATIVO</span>
-                            <span className="text-cyan-500">•</span>
-                            <span className="text-emerald-400 font-bold">LIVE 0ms</span>
-                          </span>
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-1.5">
-                        <span className={`text-[9px] font-mono font-black px-2.5 py-1 rounded-full border shadow-sm ${activeSignalInfo.isSniper
-                          ? 'bg-cyan-950/80 text-cyan-300 border-cyan-500/40 shadow-[0_0_10px_rgba(6,182,212,0.25)]'
-                          : 'bg-amber-950/80 text-amber-300 border-amber-500/40 shadow-[0_0_10px_rgba(245,158,11,0.25)]'
-                          }`}>
-                          {activeSignalInfo.modeName}
-                        </span>
-                      </div>
-                    </div>
-
-                    {/* SONAR SCOPE & PAINEL DE TEMPO DA VELA (LAYOUT PROFISSIONAL INTEGRADO) */}
-                    <div className="p-3.5 rounded-xl bg-black/80 border border-cyan-500/30 relative overflow-hidden group shadow-inner">
-                      {/* Grid de Fundo Sutil de Alta Precisão */}
-                      <div className="absolute inset-0 opacity-10 pointer-events-none bg-[radial-gradient(#06b6d4_1px,transparent_1px)] [background-size:12px_12px]" />
-
-                      <div className="relative z-10 flex items-center gap-3.5">
-                        {/* Scope Sonar Circular SVG Autêntico */}
-                        <div className="relative w-24 h-24 shrink-0 rounded-full bg-[#040810] border border-cyan-500/40 flex items-center justify-center overflow-hidden shadow-[0_0_15px_rgba(6,182,212,0.25)]">
-                          {/* Anéis Concêntricos Institucionais */}
-                          <div className="absolute inset-1 rounded-full border border-cyan-500/20" />
-                          <div className="absolute inset-3 rounded-full border border-dashed border-cyan-400/40" />
-                          <div className="absolute inset-6 rounded-full border border-cyan-500/20" />
-
-                          {/* Eixos Azimute / Crosshair */}
-                          <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-                            <div className="w-full h-[1px] bg-cyan-500/20" />
-                          </div>
-                          <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-                            <div className="h-full w-[1px] bg-cyan-500/20" />
-                          </div>
-
-                          {/* Feixe Rotativo do Radar (Sonar Sweep) */}
-                          <div
-                            className="absolute inset-0 rounded-full animate-radar-sweep pointer-events-none"
-                            style={{
-                              background: 'conic-gradient(from 0deg, transparent 0deg, transparent 270deg, rgba(6,182,212,0.08) 315deg, rgba(6,182,212,0.5) 360deg)',
-                            }}
-                          />
-
-                          {/* Blips Institucionais de Liquidez e Indicadores */}
-                          <span
-                            className="absolute w-2 h-2 rounded-full bg-emerald-400 animate-ping opacity-75"
-                            style={{ top: '26%', right: '28%' }}
-                          />
-                          <span
-                            className="absolute w-1.5 h-1.5 rounded-full bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,1)]"
-                            style={{ top: '26%', right: '28%' }}
-                          />
-                          <span
-                            className="absolute w-1.5 h-1.5 rounded-full bg-cyan-400 animate-pulse shadow-[0_0_6px_rgba(6,182,212,1)]"
-                            style={{ bottom: '30%', left: '25%' }}
-                          />
-                          <span
-                            className="absolute w-1 h-1 rounded-full bg-rose-400 opacity-80"
-                            style={{ bottom: '22%', right: '35%' }}
-                          />
-
-                          {/* Retículo Central */}
-                          <div className="relative w-2.5 h-2.5 rounded-full bg-cyan-400/30 border border-cyan-400 flex items-center justify-center">
-                            <span className="w-1 h-1 rounded-full bg-cyan-300" />
-                          </div>
+                        <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+                          <div className="h-full w-[1px] bg-cyan-500/20" />
                         </div>
 
-                        {/* Telemetria de Tempo & Validação de Vela */}
-                        <div className="flex-1 min-w-0 space-y-1.5">
-                          <div className="flex items-center justify-between text-[8.5px] uppercase tracking-wider text-neutral-400 border-b border-white/5 pb-1">
-                            <span className="flex items-center gap-1 font-bold text-cyan-300">
-                              <Clock className="w-3 h-3 text-cyan-400" />
-                              VELA ({timeframe})
-                            </span>
-                            <span className="font-mono text-cyan-400/90 font-bold">
-                              {(srLevels.curPrice).toFixed(srLevels.decimals)}
-                            </span>
-                          </div>
-
-                          {/* Relógio Digital de Alta Precisão */}
-                          <div className="flex items-baseline gap-2">
-                            <div className="text-3xl font-mono font-black text-cyan-300 tracking-wider drop-shadow-[0_0_15px_rgba(6,182,212,0.7)] leading-none">
-                              {formattedCountdown}
-                            </div>
-                            <span className="text-[9px] font-mono text-neutral-400 uppercase">
-                              Restante
-                            </span>
-                          </div>
-
-                          {/* Janela Crítica de Gatilho (00:08) */}
-                          <div className="text-[9px] font-mono flex items-center justify-between bg-cyan-950/40 border border-cyan-500/20 rounded-md px-2 py-0.5">
-                            {activeSignalInfo.isInCooldown ? (
-                              <span className="text-amber-300 font-bold flex items-center gap-1 w-full justify-center text-[8.5px]">
-                                <span>🛡️ FILTRO ANTI-OVERTRADING ATIVO (1 VELA)</span>
-                              </span>
-                            ) : (
-                              <>
-                                <span className="text-neutral-400">GATILHO:</span>
-                                <span className={`font-bold ${remainingSeconds <= 8 ? 'text-emerald-400 animate-pulse' : 'text-amber-300'}`}>
-                                  {remainingSeconds > 8
-                                    ? `ANÁLISE AOS 00:08 (-${remainingSeconds - 8}s)`
-                                    : 'VALIDAÇÃO EM CURSO'}
-                                </span>
-                              </>
-                            )}
-                          </div>
-
-                          {/* Barra de Progresso com Marcador de Latch */}
-                          <div className="relative w-full bg-neutral-900 rounded-full h-1.5 overflow-hidden border border-cyan-500/20">
-                            <div
-                              className="h-full rounded-full bg-gradient-to-r from-cyan-500 via-emerald-400 to-cyan-300 transition-all duration-300 shadow-[0_0_8px_rgba(6,182,212,0.8)]"
-                              style={{ width: `${Math.max(3, Math.min(100, (remainingSeconds / (timeframe === 'M1' ? 60 : timeframe === 'M2' ? 120 : 300)) * 100))}%` }}
-                            />
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* MEDIDOR DE FLUXO & ORDER FLOW INSTITUCIONAL (DOM IMBALANCE) */}
-                    <div className="p-3 rounded-xl bg-black/70 border border-neutral-800 space-y-2">
-                      <div className="flex items-center justify-between text-[9.5px]">
-                        <span className="text-emerald-400 font-bold font-mono flex items-center gap-1">
-                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-                          COMPRADORES: {technicalData.delta.buyerPercent}%
-                        </span>
-                        <span className="font-mono text-[9px] font-black px-1.5 py-0.2 rounded bg-neutral-900 border border-neutral-700 text-neutral-300">
-                          Δ {technicalData.delta.buyerPercent - technicalData.delta.sellerPercent >= 0 ? '+' : ''}
-                          {technicalData.delta.buyerPercent - technicalData.delta.sellerPercent}%
-                        </span>
-                        <span className="text-rose-400 font-bold font-mono flex items-center gap-1">
-                          VENDEDORES: {technicalData.delta.sellerPercent}%
-                          <span className="w-1.5 h-1.5 rounded-full bg-rose-400" />
-                        </span>
-                      </div>
-
-                      {/* Barra de Imbalance Dual com Linha de Threshold */}
-                      <div className="relative w-full bg-neutral-950 rounded-full h-2.5 overflow-hidden flex border border-neutral-800 p-0.5">
                         <div
-                          className="bg-gradient-to-r from-emerald-600 to-emerald-400 h-full rounded-l-full transition-all duration-300 shadow-[0_0_8px_rgba(16,185,129,0.7)]"
-                          style={{ width: `${technicalData.delta.buyerPercent}%` }}
+                          className="absolute inset-0 rounded-full animate-radar-sweep pointer-events-none"
+                          style={{
+                            background: 'conic-gradient(from 0deg, transparent 0deg, transparent 265deg, rgba(6,182,212,0.1) 315deg, rgba(6,182,212,0.55) 360deg)',
+                          }}
                         />
-                        <div
-                          className="bg-gradient-to-r from-rose-400 to-rose-600 h-full rounded-r-full transition-all duration-300 shadow-[0_0_8px_rgba(244,63,94,0.7)]"
-                          style={{ width: `${technicalData.delta.sellerPercent}%` }}
-                        />
-                      </div>
 
-                      {/* Status Institucional do Fluxo */}
-                      <div className="text-[8.5px] font-mono text-center pt-0.5">
-                        {technicalData.delta.buyerPercent >= activeSignalInfo.requiredOrderFlow ? (
-                          <span className="text-emerald-400 font-bold flex items-center justify-center gap-1">
-                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping" />
-                            FLUXO COMPRADOR NO ALVO INSTITUCIONAL (≥{activeSignalInfo.requiredOrderFlow}%)
-                          </span>
-                        ) : technicalData.delta.sellerPercent >= activeSignalInfo.requiredOrderFlow ? (
-                          <span className="text-rose-400 font-bold flex items-center justify-center gap-1">
-                            <span className="w-1.5 h-1.5 rounded-full bg-rose-400 animate-ping" />
-                            FLUXO VENDEDOR NO ALVO INSTITUCIONAL (≥{activeSignalInfo.requiredOrderFlow}%)
-                          </span>
-                        ) : (
-                          <span className="text-neutral-400 flex items-center justify-center gap-1">
-                            EQUILÍBRIO DE FLUXO • REQUISITO NO MODO {activeSignalInfo.modeName}: &gt;{activeSignalInfo.requiredOrderFlow}% AOS 00:08
-                          </span>
-                        )}
-                      </div>
-                    </div>
-
-                    {/* MATRIZ NEURAL QUANTITATIVA (10 INDICADORES TÉCNICOS) */}
-                    <div className="p-3 rounded-xl bg-black/70 border border-neutral-800 space-y-2">
-                      <div className="flex items-center justify-between text-[10px]">
-                        <span className="text-neutral-300 font-bold flex items-center gap-1.5">
-                          <Cpu className="w-3.5 h-3.5 text-cyan-400" />
-                          <span>MATRIZ QUANTITATIVA (10 INDICADORES)</span>
-                        </span>
-                        <div className="flex items-center gap-1.5 text-[8.5px] font-mono">
-                          <span className="text-emerald-400 font-bold">{indicatorConsensus.callCount} CALL</span>
-                          <span className="text-neutral-600">•</span>
-                          <span className="text-rose-400 font-bold">{indicatorConsensus.putCount} PUT</span>
-                          <span className="text-neutral-600">•</span>
-                          <span className="text-neutral-400">{indicatorConsensus.neutralCount} NEUTRO</span>
+                        {/* Núcleo Neural Pulsante */}
+                        <div className="relative w-4 h-4 rounded-full bg-cyan-400/25 border border-cyan-300 flex items-center justify-center shadow-[0_0_12px_rgba(6,182,212,0.9)]">
+                          <span className="w-1.5 h-1.5 rounded-full bg-cyan-300 animate-ping" />
                         </div>
                       </div>
 
-                      {/* Grid de 10 Indicadores em Alta Densidade */}
-                      <div className="grid grid-cols-5 gap-1.5">
-                        {indicatorConsensus.indicators.map((ind, i) => {
-                          const isCall = ind.signal === 'ALTA' || ind.signal === 'COMPRA';
-                          const isPut = ind.signal === 'BAIXA' || ind.signal === 'VENDA';
-                          const shortNames = ['TREND', 'RSI', 'MACD', 'EMA', 'SMA', 'BOLL', 'STOCH', 'ADX', 'VOL', 'DELTA'];
-                          const shortName = shortNames[i] || ind.name.split(' ')[0];
+                      {/* Mensagem Principal Limpa */}
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-center gap-2">
+                          <span className="w-2 h-2 rounded-full bg-cyan-400 animate-ping" />
+                          <span className="text-sm font-black tracking-wider text-cyan-200 uppercase drop-shadow-[0_0_10px_rgba(6,182,212,0.6)]">
+                            Analisando ativos aguarde!
+                          </span>
+                        </div>
+                        <p className="text-[10px] font-mono text-neutral-400">
+                          {monitoredAssets.length} {monitoredAssets.length === 1 ? 'ativo monitorado' : 'ativos monitorados'} • {timeframe} • Próxima leitura em{' '}
+                          <span className="text-cyan-300 font-bold">{formattedCountdown}</span>
+                        </p>
+                      </div>
 
-                          return (
-                            <div
-                              key={i}
-                              className={`py-1.5 px-1 rounded-lg text-center border font-mono transition-all ${isCall
-                                ? 'bg-emerald-950/60 border-emerald-500/50 text-emerald-300 shadow-[0_0_6px_rgba(16,185,129,0.2)]'
-                                : isPut
-                                  ? 'bg-rose-950/60 border-rose-500/50 text-rose-300 shadow-[0_0_6px_rgba(244,63,94,0.2)]'
-                                  : 'bg-black/50 border-neutral-800/80 text-neutral-400'
-                                }`}
-                            >
-                              <div className="text-[7.5px] uppercase tracking-wider opacity-70 truncate font-semibold">
-                                {shortName}
-                              </div>
-                              <div className="text-[8.5px] font-black mt-0.5 flex items-center justify-center gap-0.5">
-                                {isCall ? (
-                                  <>
-                                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-                                    <span>ALTA</span>
-                                  </>
-                                ) : isPut ? (
-                                  <>
-                                    <span className="w-1.5 h-1.5 rounded-full bg-rose-400" />
-                                    <span>BAIXA</span>
-                                  </>
-                                ) : (
-                                  <>
-                                    <span className="w-1 h-1 rounded-full bg-neutral-500" />
-                                    <span>NEUTRO</span>
-                                  </>
-                                )}
-                              </div>
-                            </div>
-                          );
-                        })}
+                      {/* Barra de Varredura Tecnológica */}
+                      <div className="w-full max-w-[260px] bg-neutral-900/90 rounded-full h-1.5 overflow-hidden border border-cyan-500/25">
+                        <div
+                          className="h-full rounded-full bg-gradient-to-r from-cyan-500 via-emerald-400 to-cyan-300 transition-all duration-300 shadow-[0_0_8px_rgba(6,182,212,0.8)]"
+                          style={{ width: `${Math.max(5, Math.min(100, (remainingSeconds / (timeframe === 'M1' ? 60 : timeframe === 'M2' ? 120 : 300)) * 100))}%` }}
+                        />
                       </div>
                     </div>
                   </div>
@@ -3629,322 +3308,6 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
               </div>
             )}
 
-
-            {/* TAB 3: IA VOZ 3D - Conversa Normal ao Vivo (ETAPAS 2, 3, 4, 5, 6, 7) */}
-            {activeTab === 'voz' && (
-              <div className="space-y-3">
-                {/* Voz 3D Top Banner */}
-                <div className="p-2.5 bg-[#0f1422] border border-[#1b253d] rounded-xl flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <div className="w-7 h-7 rounded-lg bg-cyan-500/10 border border-cyan-500/30 flex items-center justify-center">
-                      <Mic className="w-4 h-4 text-cyan-400 animate-pulse" />
-                    </div>
-                    <div>
-                      <div className="flex items-center gap-1.5">
-                        <span className="font-bold text-white text-xs">CandleX-IA Voz ao Vivo</span>
-                        <span
-                          className={`w-1.5 h-1.5 rounded-full ${(liveVoice?.assistantState === 'FALANDO' || liveVoice?.status === 'speaking')
-                            ? 'bg-cyan-400 animate-ping'
-                            : (liveVoice?.assistantState === 'PROCESSANDO' || liveVoice?.isProcessing)
-                              ? 'bg-purple-400 animate-pulse'
-                              : (liveVoice?.assistantState === 'OUVINDO' || liveVoice?.status === 'listening')
-                                ? 'bg-emerald-400 animate-pulse'
-                                : (liveVoice?.assistantState === 'CONECTANDO' || liveVoice?.status === 'connecting')
-                                  ? 'bg-amber-400 animate-ping'
-                                  : 'bg-neutral-500'
-                            }`}
-                        />
-                      </div>
-                      <div className="text-[10px] text-neutral-400 font-mono">
-                        {asset.symbol} • {timeframe} • R$ {asset.currentPrice.toFixed(asset.pipDecimals)}
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="text-[9px] font-mono px-2 py-0.5 rounded-full bg-cyan-950/70 border border-cyan-500/40 text-cyan-300">
-                    {liveVoice?.activeEngine === 'gemini_live' ? 'Gemini 3.8 Live' : 'Voz PT-BR'}
-                  </div>
-                </div>
-
-                {/* 3D Cyber Sound Frequency Visualizer Container (Immersive & Large) */}
-                <div className="relative w-full h-[300px] rounded-2xl bg-gradient-to-b from-[#0a1020]/90 via-[#050811] to-[#0a1020]/90 border border-cyan-500/30 shadow-[inset_0_0_35px_rgba(6,182,212,0.18)] overflow-hidden flex items-center justify-center">
-                  <div className="absolute inset-0 bg-[radial-gradient(#06b6d4_1px,transparent_1px)] [background-size:18px_18px] opacity-20 pointer-events-none" />
-
-                  {/* Corner Status Badge com Estados Oficiais da ETAPA 3 */}
-                  <div className="absolute top-2.5 left-2.5 z-10 flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-cyan-950/80 border border-cyan-500/40 text-[9px] font-mono text-cyan-300 backdrop-blur-sm">
-                    <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-pulse" />
-                    <span>AVATAR 3D CANDLEX</span>
-                  </div>
-
-                  {/* Top Right Controls & Formal States: DESCONECTADO, CONECTANDO, OUVINDO, PROCESSANDO, FALANDO, ERRO */}
-                  <div className="absolute top-2.5 right-2.5 z-10 flex items-center gap-1.5">
-                    {(liveVoice?.status === 'speaking' || liveVoice?.assistantState === 'FALANDO') && (
-                      <button
-                        onClick={liveVoice?.interruptSpeech}
-                        className="flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-rose-600/90 hover:bg-rose-500 border border-rose-400 text-[9px] font-mono font-bold text-white transition-all cursor-pointer shadow-md shadow-rose-900/50 animate-pulse"
-                        title="Interromper fala da IA em tempo real (Barge-in)"
-                      >
-                        <Square className="w-2.5 h-2.5 fill-white text-white" />
-                        <span>INTERROMPER</span>
-                      </button>
-                    )}
-
-                    <div
-                      className={`flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-[9px] font-mono backdrop-blur-sm ${(liveVoice?.assistantState === 'FALANDO' || liveVoice?.status === 'speaking')
-                        ? 'bg-cyan-950/80 border-cyan-500/60 text-cyan-300'
-                        : (liveVoice?.assistantState === 'PROCESSANDO' || liveVoice?.isProcessing)
-                          ? 'bg-purple-950/80 border-purple-500/60 text-purple-300'
-                          : (liveVoice?.isMuted || liveVoice?.assistantState === 'MUTADO')
-                            ? 'bg-amber-950/80 border-amber-500/60 text-amber-300'
-                            : (liveVoice?.assistantState === 'OUVINDO' || liveVoice?.status === 'listening')
-                              ? 'bg-emerald-950/80 border-emerald-500/60 text-emerald-300'
-                              : (liveVoice?.assistantState === 'CONECTANDO' || liveVoice?.status === 'connecting')
-                                ? 'bg-amber-950/80 border-amber-500/60 text-amber-300'
-                                : liveVoice?.status === 'error'
-                                  ? 'bg-rose-950/80 border-rose-500/60 text-rose-300'
-                                  : 'bg-neutral-900/80 border-neutral-700/80 text-neutral-400'
-                        }`}
-                    >
-                      <span
-                        className={`w-1.5 h-1.5 rounded-full ${(liveVoice?.assistantState === 'FALANDO' || liveVoice?.status === 'speaking')
-                          ? 'bg-cyan-400 animate-ping'
-                          : (liveVoice?.assistantState === 'PROCESSANDO' || liveVoice?.isProcessing)
-                            ? 'bg-purple-400 animate-pulse'
-                            : (liveVoice?.isMuted || liveVoice?.assistantState === 'MUTADO')
-                              ? 'bg-amber-400'
-                              : (liveVoice?.assistantState === 'OUVINDO' || liveVoice?.status === 'listening')
-                                ? 'bg-emerald-400 animate-pulse'
-                                : (liveVoice?.assistantState === 'CONECTANDO' || liveVoice?.status === 'connecting')
-                                  ? 'bg-amber-400 animate-ping'
-                                  : liveVoice?.status === 'error'
-                                    ? 'bg-rose-400'
-                                    : 'bg-neutral-500'
-                          }`}
-                      />
-                      <span>
-                        {liveVoice?.isMuted
-                          ? 'MUTADO'
-                          : liveVoice?.assistantState ||
-                          (liveVoice?.status === 'speaking'
-                            ? 'FALANDO'
-                            : liveVoice?.isProcessing
-                              ? 'PROCESSANDO'
-                              : liveVoice?.status === 'listening'
-                                ? 'OUVINDO'
-                                : liveVoice?.status === 'connecting'
-                                  ? 'CONECTANDO'
-                                  : liveVoice?.status === 'error'
-                                    ? 'ERRO'
-                                    : 'DESCONECTADO')}
-                      </span>
-                    </div>
-                  </div>
-
-                  <CyberAiAvatar3D
-                    status={liveVoice?.status || 'idle'}
-                    speechLevel={liveVoice?.aiSpeechLevel || 0}
-                    micLevel={liveVoice?.micLevel || 0}
-                    isAnalyzing={isAnalyzing}
-                    className="w-full h-full"
-                  />
-                </div>
-
-                {/* Voice Controls: Iniciar conversa / Encerrar conversa / Silenciar áudio */}
-                <div className="space-y-2">
-                  {isDepositLocked ? (
-                    <button
-                      onClick={() => setIsDepositModalOpen(true)}
-                      className="w-full py-3 px-4 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-neutral-950 font-black rounded-xl text-xs flex items-center justify-center gap-2 shadow-[0_0_20px_rgba(245,158,11,0.3)] transition-all cursor-pointer border border-amber-400 active:scale-98"
-                    >
-                      <Lock className="w-4 h-4 text-neutral-950 stroke-[2.5]" />
-                      <span>🔒 IA BLOQUEADA • REALIZE O DEPÓSITO ($10) PARA ATIVAR</span>
-                    </button>
-                  ) : (!liveVoice || liveVoice.status === 'idle') ? (
-                    <button
-                      onClick={liveVoice?.startLiveConversation}
-                      className="w-full py-3 px-4 bg-gradient-to-r from-cyan-500 via-blue-500 to-cyan-500 hover:from-cyan-400 hover:to-blue-400 text-neutral-950 font-black rounded-xl text-xs flex items-center justify-center gap-2 shadow-[0_0_20px_rgba(6,182,212,0.3)] transition-all cursor-pointer active:scale-98"
-                    >
-                      <Radio className="w-4 h-4 text-neutral-950 animate-pulse" />
-                      <span>INICIAR CONVERSA (FALE AO MICROFONE)</span>
-                    </button>
-                  ) : null}
-
-                  {liveVoice && liveVoice.status === 'connecting' && (
-                    <div className="flex items-center gap-2">
-                      <button
-                        disabled
-                        className="flex-1 py-3 px-4 bg-amber-500/20 border border-amber-500/40 text-amber-300 font-bold rounded-xl text-xs flex items-center justify-center gap-2 cursor-wait"
-                      >
-                        <span className="w-3.5 h-3.5 rounded-full border-2 border-amber-400 border-t-transparent animate-spin" />
-                        <span>CONECTANDO À IA...</span>
-                      </button>
-                      <button
-                        onClick={liveVoice.disconnectSession}
-                        className="py-3 px-4 bg-neutral-800 hover:bg-neutral-700 text-neutral-300 font-bold rounded-xl text-xs cursor-pointer"
-                      >
-                        Cancelar
-                      </button>
-                    </div>
-                  )}
-
-                  {liveVoice && (liveVoice.status === 'listening' || liveVoice.status === 'speaking' || liveVoice.isProcessing) && (
-                    <div className="flex items-center gap-2">
-                      {liveVoice.hasMicPermission ? (
-                        <button
-                          onClick={liveVoice.toggleMute}
-                          className={`flex-1 py-3 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-2 transition-all cursor-pointer ${liveVoice.isMuted
-                            ? 'bg-amber-500/25 hover:bg-amber-500/35 text-amber-200 border border-amber-500/50 shadow-[0_0_15px_rgba(245,158,11,0.25)]'
-                            : 'bg-[#141b2c] hover:bg-[#1b243b] text-neutral-200 border border-[#222d48]'
-                            }`}
-                        >
-                          {liveVoice.isMuted ? (
-                            <MicOff className="w-4 h-4 text-amber-400 animate-pulse" />
-                          ) : (
-                            <Mic className="w-4 h-4 text-emerald-400" />
-                          )}
-                          <span>{liveVoice.isMuted ? 'Microfone Mutado (Clique p/ Ativar)' : 'Microfone Ativo (Silenciar)'}</span>
-                        </button>
-                      ) : (
-                        <button
-                          onClick={liveVoice.requestMicrophoneAccess}
-                          disabled={liveVoice.isActivatingMic}
-                          className="flex-1 py-3 px-3 rounded-xl font-bold text-xs bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-500/40 text-cyan-200 flex items-center justify-center gap-2 transition-all cursor-pointer"
-                        >
-                          <Mic className="w-4 h-4 text-cyan-400 animate-pulse" />
-                          <span>{liveVoice.isActivatingMic ? 'Ativando...' : 'Ativar Microfone'}</span>
-                        </button>
-                      )}
-
-                      <button
-                        onClick={liveVoice.disconnectSession}
-                        className="py-3 px-5 bg-gradient-to-r from-rose-600 to-rose-700 hover:from-rose-500 hover:to-rose-600 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 shadow-md shadow-rose-600/30 transition-all cursor-pointer active:scale-98"
-                      >
-                        <PhoneOff className="w-4 h-4" />
-                        <span>ENCERRAR</span>
-                      </button>
-                    </div>
-                  )}
-                </div>
-
-                {/* Controles de Áudio: Volume e Avisos por Voz de Sinais (ETAPAS 3 e 6) */}
-                <div className="grid grid-cols-2 gap-2">
-                  {/* Volume Control */}
-                  <div className="p-2 bg-[#0c1220] border border-[#1b253d] rounded-xl flex items-center justify-between gap-1.5">
-                    <div className="flex items-center gap-1 text-[11px] font-mono text-neutral-300">
-                      <Volume2 className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
-                      <span>Volume:</span>
-                    </div>
-                    <div className="flex items-center gap-1.5">
-                      <input
-                        type="range"
-                        min="0"
-                        max="100"
-                        value={liveVoice?.volume ?? 100}
-                        onChange={(e) => liveVoice?.setVolume && liveVoice.setVolume(Number(e.target.value))}
-                        className="w-16 h-1.5 bg-neutral-700 rounded-lg appearance-none cursor-pointer accent-cyan-400"
-                        title="Controle de volume da voz da IA"
-                      />
-                      <span className="text-[10px] font-mono text-cyan-300 w-6 text-right">
-                        {liveVoice?.volume ?? 100}%
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Avisos Falados de Sinais (ETAPA 6) */}
-                  <div className="p-2 bg-[#0c1220] border border-[#1b253d] rounded-xl flex items-center justify-between gap-1.5">
-                    <div className="flex items-center gap-1 text-[11px] font-mono text-neutral-300">
-                      <Bell className={`w-3.5 h-3.5 ${liveVoice?.voiceAnnouncements ? 'text-emerald-400' : 'text-neutral-500'} shrink-0`} />
-                      <span className="truncate">Avisos Sinais:</span>
-                    </div>
-                    <button
-                      onClick={() => liveVoice?.setVoiceAnnouncements && liveVoice.setVoiceAnnouncements(!liveVoice.voiceAnnouncements)}
-                      className={`px-2 py-0.5 rounded text-[9px] font-mono font-bold cursor-pointer transition-all ${liveVoice?.voiceAnnouncements
-                        ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
-                        : 'bg-neutral-800 text-neutral-400 border border-neutral-700'
-                        }`}
-                      title="Ativar/Desativar avisos por voz para sinais confirmados e cancelamentos"
-                    >
-                      {liveVoice?.voiceAnnouncements ? 'LIGADO' : 'DESLIG'}
-                    </button>
-                  </div>
-                </div>
-
-                {/* Real-time Dynamic Audio Feedback Strip (No Chat, Pure Audio Status) */}
-                {liveVoice && liveVoice.isMuted && (liveVoice.status === 'listening' || liveVoice.assistantState === 'MUTADO' || liveVoice.assistantState === 'OUVINDO') && (
-                  <div className="p-3 bg-amber-950/30 border border-amber-500/40 rounded-xl flex items-center justify-between gap-2 text-xs font-mono text-amber-300">
-                    <div className="flex items-center gap-2">
-                      <MicOff className="w-4 h-4 text-amber-400 shrink-0" />
-                      <span className="font-bold">Microfone silenciado (IA não está ouvindo)</span>
-                    </div>
-                    <span className="text-[10px] text-amber-400/80">Clique em Ativar para falar</span>
-                  </div>
-                )}
-
-                {liveVoice && !liveVoice.isMuted && (liveVoice.status === 'listening' || liveVoice.assistantState === 'OUVINDO') && (
-                  <div className="p-3 bg-[#0c1220] border border-emerald-500/30 rounded-xl space-y-2">
-                    <div className="flex items-center gap-2 text-[11px] font-mono">
-                      <Mic className={`w-3.5 h-3.5 ${liveVoice.micLevel > 5 ? 'text-emerald-400 animate-pulse' : 'text-neutral-500'}`} />
-                      <span className="text-emerald-300 font-bold">Ouvindo você:</span>
-                      <div className="flex-1 h-2 bg-neutral-800 rounded-full overflow-hidden">
-                        <div
-                          className="h-full bg-gradient-to-r from-emerald-500 to-cyan-400 transition-all duration-75 rounded-full"
-                          style={{ width: `${Math.min(100, Math.max(4, liveVoice.micLevel))}%` }}
-                        />
-                      </div>
-                      <span className="text-neutral-400 text-[10px] font-mono w-8 text-right">{liveVoice.micLevel}%</span>
-                    </div>
-
-                    {liveVoice.userTranscript ? (
-                      <div className="text-[11px] font-mono text-cyan-200 bg-cyan-950/60 border border-cyan-500/30 rounded-lg px-2.5 py-1.5 animate-pulse">
-                        "{liveVoice.userTranscript}"
-                      </div>
-                    ) : (
-                      <div className="text-[10px] font-mono text-neutral-400 italic">
-                        Fale sua dúvida ao microfone... CandleX responderá por voz.
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                {/* Animação e feedback de PROCESSANDO */}
-                {liveVoice && (liveVoice.isProcessing || liveVoice.assistantState === 'PROCESSANDO') && (
-                  <div className="p-3 bg-purple-950/40 border border-purple-500/40 rounded-xl flex items-center gap-2 text-xs font-mono text-purple-200 animate-pulse">
-                    <span className="w-3.5 h-3.5 rounded-full border-2 border-purple-400 border-t-transparent animate-spin shrink-0" />
-                    <span>CandleX consultando confluências técnicas do gráfico...</span>
-                  </div>
-                )}
-
-                {/* Animação de Ondas Sonoras e feedback de FALANDO */}
-                {liveVoice && (liveVoice.status === 'speaking' || liveVoice.assistantState === 'FALANDO') && (
-                  <div className="p-3 bg-cyan-950/40 border border-cyan-500/40 rounded-xl flex items-center justify-between gap-2 text-xs font-mono text-cyan-200 animate-pulse">
-                    <div className="flex items-center gap-2">
-                      <Volume2 className="w-4 h-4 text-cyan-400 shrink-0" />
-                      <span className="font-bold">CandleX falando ao vivo...</span>
-                    </div>
-                    {/* Equalizer Waveform Bars */}
-                    <div className="flex items-center gap-0.5 h-3">
-                      {[6, 14, 20, 10, 16, 8, 18, 12, 19, 7].map((h, i) => (
-                        <div
-                          key={i}
-                          className="w-1 bg-cyan-400 rounded-full transition-all duration-75"
-                          style={{
-                            height: `${Math.max(4, Math.min(18, (h * (liveVoice.aiSpeechLevel || 40)) / 35))}px`,
-                          }}
-                        />
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {(!liveVoice || liveVoice.status === 'idle') && (
-                  <div className="p-2.5 bg-neutral-900/60 border border-neutral-800/80 rounded-xl text-center">
-                    <p className="text-[11px] text-neutral-400 font-mono">
-                      Conversa falada e contínua em tempo real. Inicie a conversa e fale livremente com a CandleX.
-                    </p>
-                  </div>
-                )}
-              </div>
-            )}
 
             {/* TAB 4: CONFIG - PRÉ-ALERTA, MARTINGALE, PERFIL E ATIVOS MONITORADOS */}
             {activeTab === 'config' && (
