@@ -3350,25 +3350,7 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
                   </div>
                 </div>
 
-                {/* 5. Botões de Teste Rápido */}
-                <div className="grid grid-cols-2 gap-2 pt-1">
-                  <button
-                    type="button"
-                    onClick={handleTestPreAlert}
-                    className="py-2 px-2.5 rounded-xl bg-black/50 hover:bg-neutral-900 border border-neutral-800 hover:border-amber-500/50 text-neutral-200 font-bold text-[11px] transition-all cursor-pointer active:scale-95"
-                  >
-                    Testar Pré-Alerta
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleTestEntry}
-                    className="py-2 px-2.5 rounded-xl bg-black/50 hover:bg-neutral-900 border border-neutral-800 hover:border-cyan-500/50 text-neutral-200 font-bold text-[11px] transition-all cursor-pointer active:scale-95"
-                  >
-                    Testar Entrada
-                  </button>
-                </div>
-
-                {/* 6. Link da Plataforma / Corretora (Padrão Hiove, editável e salvo automaticamente) */}
+                {/* 5. Link da Plataforma / Corretora (Padrão Hiove, editável e salvo automaticamente) */}
                 <div className="space-y-1.5 pt-2 border-t border-neutral-800/80">
                   <div className="flex items-center justify-between">
                     <span className="text-[11px] text-neutral-300 font-bold">
