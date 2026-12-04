@@ -47,6 +47,8 @@ interface HioveBrokerBackgroundProps {
   isAdmin?: boolean;
   soundEnabled?: boolean;
   isDepositLocked?: boolean;
+  brokerUrl?: string;
+  brokerReloadKey?: number;
   onSelectAsset: (symbol: string) => void;
   onSelectTimeframe: (tf: TimeFrame) => void;
   onSelectExpiration: (exp: ExpirationTime) => void;
@@ -68,6 +70,8 @@ export const HioveBrokerBackground: React.FC<HioveBrokerBackgroundProps> = ({
   isAdmin,
   soundEnabled,
   isDepositLocked,
+  brokerUrl,
+  brokerReloadKey,
   onSelectAsset,
   onSelectTimeframe,
   onSelectExpiration,
@@ -78,9 +82,10 @@ export const HioveBrokerBackground: React.FC<HioveBrokerBackgroundProps> = ({
   onOpenExtension,
   onToggleSound,
 }) => {
-  // Modo padrão: SEMPRE abre no site/login direto da Hiove conforme solicitado
+  // Modo padrão: SEMPRE abre no site/login direto da corretora (Hiove por padrão ou URL salva)
   const [bgMode, setBgMode] = useState<BackgroundMode>('LIVE_SITE');
   const [iframeKey, setIframeKey] = useState<number>(0);
+  const activeBrokerUrl = brokerUrl && brokerUrl.trim() ? brokerUrl.trim() : HIOVE_LOGIN_URL;
   const [accountType, setAccountType] = useState<'DEMO' | 'REAL'>('DEMO');
   const [demoBalance, setDemoBalance] = useState<number>(10000.00);
   const [realBalance, setRealBalance] = useState<number>(1850.50);
@@ -278,12 +283,12 @@ export const HioveBrokerBackground: React.FC<HioveBrokerBackgroundProps> = ({
           </header>
         )}
 
-        {/* Live Hiove Website Iframe Filling 100% Background */}
+        {/* Live Broker Website Iframe Filling 100% Background */}
         <div className="flex-1 w-full h-full relative bg-[#090d16]">
           <iframe
-            key={iframeKey}
-            src={HIOVE_LOGIN_URL}
-            title="Corretora Hiove - Login Traderoom ETHUSDT"
+            key={`${iframeKey}-${brokerReloadKey || 0}-${activeBrokerUrl}`}
+            src={activeBrokerUrl}
+            title="Plataforma da Corretora"
             className="w-full h-full border-0 block"
             allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
           />

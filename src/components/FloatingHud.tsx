@@ -204,6 +204,9 @@ interface FloatingHudProps {
   onOpenExtension?: () => void;
   onSelectAnalysisProfile?: (profile: 'CONSERVADORA' | 'AGRESSIVA') => void;
   onLogout?: () => void;
+  brokerUrl?: string;
+  onChangeBrokerUrl?: (url: string) => void;
+  onReloadBroker?: () => void;
 }
 
 function evaluateAiConfluences(tech: TechnicalOverviewData) {
@@ -335,7 +338,16 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
   onRefreshSession,
   onOpenAdminPanel,
   onSelectAnalysisProfile,
+  brokerUrl,
+  onChangeBrokerUrl,
+  onReloadBroker,
 }) => {
+  const [brokerUrlInput, setBrokerUrlInput] = useState<string>(
+    () => brokerUrl || 'https://app.hiove.com/auth/login?redirect=%2Ftraderoom%3Fticker%3DETHUSDT'
+  );
+  useEffect(() => {
+    if (brokerUrl) setBrokerUrlInput(brokerUrl);
+  }, [brokerUrl]);
   const [isMinimized, setIsMinimized] = useState(false);
   const [isClosed, setIsClosed] = useState(false);
   const [isDepositModalOpen, setIsDepositModalOpen] = useState(false);
@@ -2586,149 +2598,7 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
             {/* TAB EXCLUSIVA 1: INDICADORES TÉCNICOS & ANÁLISE INSTITUCIONAL */}
             {activeTab === 'indicadores' && (
               <div className="space-y-3 font-mono">
-                {/* 1. SELEÇÃO DE ATIVO E TIMEFRAME (APENAS ESTES CONTROLES NO TOPO) */}
-                <div className="p-3 bg-neutral-900/90 border border-neutral-800 rounded-2xl space-y-2.5 shadow-lg">
-                  {/* Ativo Selector */}
-                  <div>
-                    <div className="flex items-center justify-between mb-1">
-                      <label className="text-[10px] font-bold font-mono text-cyan-400 uppercase tracking-wider flex items-center gap-1.5">
-                        <SlidersHorizontal className="w-3 h-3 text-cyan-400" />
-                        SELECIONAR ATIVO
-                      </label>
-                      <span className="text-[9px] font-mono text-cyan-300 font-bold">
-                        {asset.category === 'FOREX' ? '🌐 Mercado Forex' : '⚡ Criptomoeda (24/7)'}
-                      </span>
-                    </div>
-                    <div className="relative">
-                      <select
-                        value={asset.symbol}
-                        onChange={(e) => onSelectAsset(e.target.value)}
-                        className="w-full bg-black/60 border border-neutral-700/80 hover:border-cyan-500/60 focus:border-cyan-400 rounded-xl px-3 py-2 text-xs text-white font-mono font-bold appearance-none focus:outline-none transition-colors cursor-pointer"
-                      >
-                        <optgroup label="🌐 MERCADO FOREX (Pares Globais)">
-                          {assetsList
-                            .filter((a) => a.category === 'FOREX')
-                            .map((a) => {
-                              const isClosed = !isForexOpen;
-                              return (
-                                <option key={a.symbol} value={a.symbol} className="bg-neutral-950 text-white font-mono">
-                                  {isClosed ? '🔴 [FOREX FECHADO] ' : '🟢 [FOREX] '}{a.symbol} — {a.name}
-                                </option>
-                              );
-                            })}
-                        </optgroup>
-                        <optgroup label="⚡ CRIPTOMOEDAS (Bybit 24/7)">
-                          {assetsList
-                            .filter((a) => a.category === 'CRYPTO')
-                            .map((a) => (
-                              <option key={a.symbol} value={a.symbol} className="bg-neutral-950 text-white font-mono">
-                                🟢 [24/7 CRIPTO] {a.symbol} — {a.name}
-                              </option>
-                            ))}
-                        </optgroup>
-                      </select>
-                      <ChevronDown className="w-4 h-4 text-cyan-400 absolute right-3 top-2.5 pointer-events-none" />
-                    </div>
-
-                    {isForexClosed && (
-                      <div className="mt-2 p-2 rounded-xl bg-rose-950/40 border border-rose-500/50 text-[10px] font-mono text-rose-300 flex items-center justify-between">
-                        <div className="flex items-center gap-1.5">
-                          <AlertTriangle className="w-3.5 h-3.5 text-rose-400 shrink-0" />
-                          <span>Forex fechado no TradingView no fim de semana</span>
-                        </div>
-                        <button
-                          onClick={() => onSelectAsset('BTC/USD')}
-                          className="px-2 py-0.5 bg-emerald-500 hover:bg-emerald-400 text-neutral-950 font-bold rounded text-[9px] transition-colors cursor-pointer whitespace-nowrap"
-                        >
-                          Ir p/ BTC/USD (24/7)
-                        </button>
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Timeframe Selector */}
-                  <div>
-                    <div className="flex items-center justify-between mb-1.5">
-                      <label className="text-[10px] font-bold font-mono text-cyan-400 uppercase tracking-wider flex items-center gap-1.5">
-                        <Clock className="w-3 h-3 text-cyan-400" />
-                        TIMEFRAME
-                      </label>
-                      <span className="text-[9px] font-mono text-neutral-400">
-                        Ativo no gráfico: <strong className="text-white">{timeframe}</strong>
-                      </span>
-                    </div>
-                    <div className="grid grid-cols-4 sm:grid-cols-8 gap-1">
-                      {(['M1', 'M2', 'M5', 'M15', 'M30', 'H1', 'H4', 'D1'] as TimeFrame[]).map((tf) => {
-                        const isSelected = timeframe === tf;
-                        return (
-                          <button
-                            key={tf}
-                            onClick={() => onSelectTimeframe(tf)}
-                            className={`py-1.5 rounded-lg font-mono text-[11px] font-bold transition-all cursor-pointer text-center ${isSelected
-                              ? 'bg-cyan-500 text-neutral-950 shadow-[0_0_10px_rgba(6,182,212,0.4)]'
-                              : 'bg-neutral-950/80 text-neutral-400 border border-neutral-800 hover:text-white hover:border-neutral-700'
-                              }`}
-                          >
-                            {tf}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                </div>
-
-                {/* 2. MODO OPERACIONAL / ANÁLISE TÉCNICA (CONSERVADORA / AGRESSIVA) */}
-                <div className="p-3 bg-neutral-900/90 border border-neutral-800 rounded-2xl space-y-2.5 shadow-lg">
-                  <div className="flex items-center justify-between">
-                    <label className="text-[10px] font-bold font-mono text-cyan-400 uppercase tracking-wider flex items-center gap-1.5">
-                      <Flame className="w-3.5 h-3.5 text-amber-400" />
-                      MODO OPERACIONAL / ANÁLISE TÉCNICA
-                    </label>
-                    <span className="text-[9px] font-mono font-bold px-2 py-0.5 rounded-full bg-cyan-950 text-cyan-300 border border-cyan-500/40">
-                      {settings.analysisProfile === 'AGRESSIVA' ? 'AGRESSIVA' : 'CONSERVADORA'}
-                    </span>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-2">
-                    {/* CONSERVADORA (Sniper) */}
-                    <button
-                      type="button"
-                      onClick={() => onSelectAnalysisProfile && onSelectAnalysisProfile('CONSERVADORA')}
-                      className={`p-3 rounded-xl text-left border transition-all cursor-pointer ${(settings.analysisProfile || 'CONSERVADORA') !== 'AGRESSIVA'
-                        ? 'bg-gradient-to-b from-cyan-950/70 to-black border-cyan-400 text-white shadow-[0_0_15px_rgba(6,182,212,0.35)]'
-                        : 'bg-black/40 border-neutral-800 text-neutral-400 hover:text-neutral-200 hover:border-neutral-700'
-                        }`}
-                    >
-                      <div className="flex items-center gap-1 text-[11px] font-mono font-black text-cyan-300">
-                        <span>🎯 Sniper</span>
-                      </div>
-                      <div className="text-[10px] font-bold text-white mt-0.5">Conservadora</div>
-                      <div className="text-[9px] text-neutral-400 mt-1 leading-tight">
-                        Confluência 72%+. Entradas cirúrgicas em taxas de S/R e Order Blocks.
-                      </div>
-                    </button>
-
-                    {/* AGRESSIVA (Alavancagem) */}
-                    <button
-                      type="button"
-                      onClick={() => onSelectAnalysisProfile && onSelectAnalysisProfile('AGRESSIVA')}
-                      className={`p-3 rounded-xl text-left border transition-all cursor-pointer ${settings.analysisProfile === 'AGRESSIVA'
-                        ? 'bg-gradient-to-b from-amber-950/70 to-black border-amber-400 text-white shadow-[0_0_15px_rgba(245,158,11,0.35)]'
-                        : 'bg-black/40 border-neutral-800 text-neutral-400 hover:text-neutral-200 hover:border-neutral-700'
-                        }`}
-                    >
-                      <div className="flex items-center gap-1 text-[11px] font-mono font-black text-amber-300">
-                        <span>⚡ Alavancagem</span>
-                      </div>
-                      <div className="text-[10px] font-bold text-white mt-0.5">Agressiva</div>
-                      <div className="text-[9px] text-neutral-400 mt-1 leading-tight">
-                        Confluência 55%+. Entradas frequentes (a cada 1 a 3 velas) para alavancagem rápida.
-                      </div>
-                    </button>
-                  </div>
-                </div>
-
-                {/* 2.1 BANNER DE STATUS DO SINAL IA */}
+                {/* BANNER DE STATUS DO SINAL IA */}
                 <div
                   onClick={() => setActiveTab('sinal')}
                   className={`p-2.5 rounded-xl border flex items-center justify-between cursor-pointer transition-all ${activeSignalInfo.stage === 'CONFIRMED'
@@ -3496,6 +3366,64 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
                   >
                     Testar Entrada
                   </button>
+                </div>
+
+                {/* 6. Link da Plataforma / Corretora (Padrão Hiove, editável e salvo automaticamente) */}
+                <div className="space-y-1.5 pt-2 border-t border-neutral-800/80">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] text-neutral-300 font-bold">
+                      Plataforma / Corretora
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const defaultUrl = 'https://app.hiove.com/auth/login?redirect=%2Ftraderoom%3Fticker%3DETHUSDT';
+                        setBrokerUrlInput(defaultUrl);
+                        if (onChangeBrokerUrl) onChangeBrokerUrl(defaultUrl);
+                      }}
+                      className="text-[9.5px] text-cyan-400 hover:text-cyan-300 font-bold cursor-pointer transition-colors"
+                      title="Restaurar corretora padrão (Hiove)"
+                    >
+                      Padrão Hiove
+                    </button>
+                  </div>
+
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="url"
+                      value={brokerUrlInput}
+                      onChange={(e) => setBrokerUrlInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' && onChangeBrokerUrl) {
+                          onChangeBrokerUrl(brokerUrlInput);
+                        }
+                      }}
+                      onBlur={() => {
+                        if (onChangeBrokerUrl && brokerUrlInput.trim() && brokerUrlInput.trim() !== brokerUrl) {
+                          onChangeBrokerUrl(brokerUrlInput);
+                        }
+                      }}
+                      placeholder="https://app.hiove.com/..."
+                      className="flex-1 min-w-0 bg-black/60 border border-neutral-800 focus:border-cyan-500/70 rounded-xl px-3 py-2 text-[11px] text-neutral-200 font-mono focus:outline-none transition-colors"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (onChangeBrokerUrl) {
+                          onChangeBrokerUrl(brokerUrlInput);
+                        } else if (onReloadBroker) {
+                          onReloadBroker();
+                        }
+                      }}
+                      className="w-9 h-9 shrink-0 rounded-xl bg-black/60 hover:bg-neutral-900 border border-neutral-800 hover:border-cyan-500/60 text-neutral-300 hover:text-cyan-300 flex items-center justify-center transition-all cursor-pointer active:scale-95"
+                      title="Salvar link e recarregar plataforma"
+                    >
+                      <RotateCcw className="w-4 h-4" />
+                    </button>
+                  </div>
+                  <p className="text-[9.5px] text-neutral-500 leading-snug">
+                    Salvo automaticamente. Toda vez que abrir o sistema, carregará direto nesta plataforma.
+                  </p>
                 </div>
               </div>
             )}

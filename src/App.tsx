@@ -18,7 +18,7 @@ import { signalEngine, getExpirationForTimeframe } from './services/signalEngine
 import { audioAlerts } from './services/audioAlerts';
 import { webhookDispatcher } from './services/webhookDispatcher';
 import { FloatingHud } from './components/FloatingHud';
-import { HioveBrokerBackground } from './components/HioveBrokerBackground';
+import { HioveBrokerBackground, HIOVE_LOGIN_URL } from './components/HioveBrokerBackground';
 import { SettingsModal } from './components/SettingsModal';
 import { HistoryDrawer } from './components/HistoryDrawer';
 import { WebhookModal } from './components/WebhookModal';
@@ -547,9 +547,37 @@ export default function App() {
     signalEngine.triggerSimulationCancel(dir, asset.symbol, asset.currentPrice);
   }, [confluences.direction, asset.symbol, asset.currentPrice]);
 
+  // URL da Corretora / Plataforma em segundo plano (Padrão: Hiove, editável e salvo pelo usuário)
+  const [brokerUrl, setBrokerUrl] = useState<string>(() => {
+    try {
+      const saved = localStorage.getItem('clandex_ia_broker_url_v1');
+      if (saved && saved.trim()) return saved.trim();
+    } catch { }
+    return HIOVE_LOGIN_URL;
+  });
+  const [brokerReloadKey, setBrokerReloadKey] = useState<number>(0);
+
+  const handleChangeBrokerUrl = useCallback((nextUrl: string) => {
+    let normalized = (nextUrl || '').trim();
+    if (!normalized) {
+      normalized = HIOVE_LOGIN_URL;
+    } else if (!/^https?:\/\//i.test(normalized)) {
+      normalized = `https://${normalized}`;
+    }
+    setBrokerUrl(normalized);
+    setBrokerReloadKey((prev) => prev + 1);
+    try {
+      localStorage.setItem('clandex_ia_broker_url_v1', normalized);
+    } catch { }
+  }, []);
+
+  const handleReloadBroker = useCallback(() => {
+    setBrokerReloadKey((prev) => prev + 1);
+  }, []);
+
   return (
     <div className="relative w-screen h-screen overflow-hidden bg-[#08090c] text-neutral-100 select-none">
-      {/* BACKGROUND: Fullscreen Hiove Broker Trading Platform */}
+      {/* BACKGROUND: Fullscreen Broker Trading Platform */}
       <HioveBrokerBackground
         currentAsset={asset}
         assetsList={getLiveAssets()}
@@ -560,6 +588,8 @@ export default function App() {
         isAdmin={isAdmin}
         soundEnabled={settings.soundEnabled}
         isDepositLocked={isDepositLocked}
+        brokerUrl={brokerUrl}
+        brokerReloadKey={brokerReloadKey}
         onSelectAsset={handleSelectAsset}
         onSelectTimeframe={handleSelectTimeframe}
         onSelectExpiration={handleSelectExpiration}
@@ -621,6 +651,9 @@ export default function App() {
         onTriggerCancelTest={handleTriggerCancelTest}
         isAiLoading={isAiLoading}
         aiInsightText={aiInsightText}
+        brokerUrl={brokerUrl}
+        onChangeBrokerUrl={handleChangeBrokerUrl}
+        onReloadBroker={handleReloadBroker}
       />
 
       {/* Settings Modal */}
