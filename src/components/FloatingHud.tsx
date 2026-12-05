@@ -60,6 +60,7 @@ import {
   Wallet,
 } from 'lucide-react';
 import { ManagementTab } from './ManagementTab';
+import { ScanTab } from './ScanTab';
 import { notificationService } from '../services/notificationService';
 import {
   Asset,
@@ -492,8 +493,8 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
     };
   }, [isDragging, position]);
 
-  // HUD Tabs: 'sinal', 'indicadores', 'gestao' e 'config'
-  const [activeTab, setActiveTab] = useState<'sinal' | 'indicadores' | 'gestao' | 'config'>('sinal');
+  // HUD Tabs: 'sinal', 'indicadores', 'scan', 'gestao' e 'config'
+  const [activeTab, setActiveTab] = useState<'sinal' | 'indicadores' | 'scan' | 'gestao' | 'config'>('sinal');
   const [chartViewMode, setChartViewMode] = useState<'POC_CHART' | 'TRADINGVIEW'>('POC_CHART');
 
   // Configurações do Terminal: Tempo de Pré-Alerta, Martingale e Ativos Monitorados pela IA
@@ -1871,13 +1872,24 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
 
             <button
               onClick={() => setActiveTab('indicadores')}
-              className={`flex-1 py-2 px-1.5 rounded-xl font-mono text-[11px] font-bold flex items-center justify-center gap-1 transition-all cursor-pointer whitespace-nowrap min-w-0 ${activeTab === 'indicadores'
+              className={`flex-1 py-2 px-1 rounded-xl font-mono text-[10.5px] font-bold flex items-center justify-center gap-1 transition-all cursor-pointer whitespace-nowrap min-w-0 ${activeTab === 'indicadores'
                 ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/50 shadow-[0_0_12px_rgba(6,182,212,0.25)]'
                 : 'text-neutral-400 hover:text-white hover:bg-neutral-900/60'
                 }`}
             >
               <Activity className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
-              <span>Indicadores</span>
+              <span>Indic.</span>
+            </button>
+
+            <button
+              onClick={() => setActiveTab('scan')}
+              className={`flex-1 py-2 px-1 rounded-xl font-mono text-[10.5px] font-bold flex items-center justify-center gap-1 transition-all cursor-pointer whitespace-nowrap min-w-0 ${activeTab === 'scan'
+                ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/50 shadow-[0_0_12px_rgba(6,182,212,0.25)]'
+                : 'text-neutral-400 hover:text-white hover:bg-neutral-900/60'
+                }`}
+            >
+              <Crosshair className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+              <span>Scan</span>
             </button>
 
             <button
@@ -3024,6 +3036,21 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
             )}
 
             {/* TAB 2: PÁGINA DE GRÁFICO OFICIAL COM VELAS + POC E TRADINGVIEW */}
+            {/* TAB 1.5: SCAN (S/R PRÓXIMO, MÁXIMA/MÍNIMA DO DIA E RETRAÇÃO COMPRA/VENDA) */}
+            {activeTab === 'scan' && (
+              <ScanTab
+                asset={asset}
+                timeframe={timeframe}
+                candles={activeCandles}
+                currentPrice={srLevels.curPrice}
+                resistance={srLevels.topo}
+                support={srLevels.fundo}
+                distTopoPips={srLevels.distTopoPips}
+                distFundoPips={srLevels.distFundoPips}
+                decimals={srLevels.decimals}
+              />
+            )}
+
             {/* TAB 2: GESTÃO DE BANCA (2x1 CONSERVADORA, ALAVANCAGEM & SISTEMA MENSAL) */}
             {activeTab === 'gestao' && <ManagementTab />}
 
