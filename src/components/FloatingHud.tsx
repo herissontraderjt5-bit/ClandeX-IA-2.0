@@ -3251,9 +3251,21 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
                     >
                       <RotateCcw className="w-4 h-4" />
                     </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        let url = (brokerUrlInput || '').trim();
+                        if (url && !/^https?:\/\//i.test(url)) url = `https://${url}`;
+                        if (url) window.open(url, '_blank', 'noopener,noreferrer');
+                      }}
+                      className="w-9 h-9 shrink-0 rounded-xl bg-cyan-950/60 hover:bg-cyan-900/70 border border-cyan-500/50 text-cyan-300 flex items-center justify-center transition-all cursor-pointer active:scale-95"
+                      title="Abrir corretora em nova janela/aba (recomendado para Pocket Option, Quotex, IQ Option)"
+                    >
+                      <ExternalLink className="w-4 h-4" />
+                    </button>
                   </div>
                   <p className="text-[9.5px] text-neutral-500 leading-snug">
-                    Salvo automaticamente. Toda vez que abrir o sistema, carregará direto nesta plataforma.
+                    Salvo automaticamente. Corretoras que bloqueiam iframe (ex: Pocket Option, Quotex) abrem em nova aba pelo botão ↗ enquanto o TradingView fica no fundo.
                   </p>
                 </div>
 
