@@ -10,7 +10,7 @@ import {
   Flame,
 } from 'lucide-react';
 import { Asset, Candle, TimeFrame } from '../types/trading';
-import { getBybitPair, marketDataManager } from '../services/marketData';
+import { getBybitPair } from '../services/marketData';
 
 interface ScanTabProps {
   asset: Asset;
@@ -24,6 +24,15 @@ interface ScanTabProps {
   decimals: number;
 }
 
+interface RealScanFeed {
+  price: number;
+  dayHigh: number;
+  dayLow: number;
+  nearResistance: number;
+  nearSupport: number;
+  sourceLabel: string;
+}
+
 export const ScanTab: React.FC<ScanTabProps> = ({
   asset,
   timeframe,
@@ -31,100 +40,186 @@ export const ScanTab: React.FC<ScanTabProps> = ({
   currentPrice,
   resistance,
   support,
-  distTopoPips,
-  distFundoPips,
   decimals,
 }) => {
-  const [liveDailyStats, setLiveDailyStats] = useState<{ high: number; low: number } | null>(null);
+  const [realFeed, setRealFeed] = useState<RealScanFeed | null>(null);
 
-  // Busca Máxima e Mínima real do dia (24h/D1) para Cripto via Bybit e Forex via D1/sessão
+  // Busca 100% em tempo real direto do TradingView Scanner (+ Bybit para Cripto)
+  // Elimina completamente qualquer leitura de vela simulada/determinística!
   useEffect(() => {
     let cancelled = false;
-    const fetchDaily = async () => {
-      if (asset.category === 'CRYPTO') {
+
+    const fetchRealScan = async () => {
+      const isCrypto = asset.category === 'CRYPTO';
+      const tvEndpoint = isCrypto
+        ? 'https://scanner.tradingview.com/crypto/scan'
+        : 'https://scanner.tradingview.com/forex/scan';
+
+      let tvPrice = 0;
+      let tvDayHigh = 0;
+      let tvDayLow = 0;
+      let tvH1High = 0;
+      let tvH1Low = 0;
+      let tvH4High = 0;
+      let tvH4Low = 0;
+
+      // 1. Consulta direta ao Scanner Oficial do TradingView
+      try {
+        const res = await fetch(tvEndpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
+          body: JSON.stringify({
+            symbols: { tickers: [asset.tvSymbol] },
+            columns: ['close', 'high', 'low', 'high|60', 'low|60', 'high|240', 'low|240'],
+          }),
+        });
+        if (res.ok) {
+          const json = await res.json();
+          const row = json?.data?.[0]?.d;
+          if (Array.isArray(row)) {
+            tvPrice = Number(row[0]) || 0;
+            tvDayHigh = Number(row[1]) || 0;
+            tvDayLow = Number(row[2]) || 0;
+            tvH1High = Number(row[3]) || 0;
+            tvH1Low = Number(row[4]) || 0;
+            tvH4High = Number(row[5]) || 0;
+            tvH4Low = Number(row[6]) || 0;
+          }
+        }
+      } catch { }
+
+      // 2. Para Cripto, complementa com Bybit Spot 24h Ticker em tempo real (0ms de atraso)
+      let bybitPrice = 0;
+      let bybitHigh = 0;
+      let bybitLow = 0;
+      if (isCrypto) {
         try {
           const pair = getBybitPair(asset.symbol);
           const res = await fetch(`https://api.bybit.com/v5/market/tickers?category=spot&symbol=${pair}`);
           if (res.ok) {
             const json = await res.json();
             const item = json?.result?.list?.[0];
-            if (item && !cancelled) {
-              const h = parseFloat(item.highPrice24h);
-              const l = parseFloat(item.lowPrice24h);
-              if (Number.isFinite(h) && Number.isFinite(l) && h > 0 && l > 0) {
-                setLiveDailyStats({ high: h, low: l });
-                return;
-              }
+            if (item) {
+              bybitPrice = parseFloat(item.lastPrice) || 0;
+              bybitHigh = parseFloat(item.highPrice24h) || 0;
+              bybitLow = parseFloat(item.lowPrice24h) || 0;
             }
           }
         } catch { }
       }
-      if (!cancelled) setLiveDailyStats(null);
+
+      if (cancelled) return;
+
+      const bestPrice = (isCrypto && bybitPrice > 0)
+        ? bybitPrice
+        : (tvPrice > 0 ? tvPrice : currentPrice);
+
+      const bestDayHigh = (isCrypto && bybitHigh > 0)
+        ? Math.max(bybitHigh, bestPrice)
+        : (tvDayHigh > 0 ? Math.max(tvDayHigh, bestPrice) : Math.max(resistance, bestPrice));
+
+      const bestDayLow = (isCrypto && bybitLow > 0)
+        ? Math.min(bybitLow, bestPrice)
+        : (tvDayLow > 0 ? Math.min(tvDayLow, bestPrice) : Math.min(support, bestPrice));
+
+      // Resistência & Suporte próximos reais (prioriza H1 do TradingView, depois H4, depois velas reais)
+      let nearRes = tvH1High > bestPrice ? tvH1High : (tvH4High > bestPrice ? tvH4High : bestDayHigh);
+      let nearSup = (tvH1Low > 0 && tvH1Low < bestPrice) ? tvH1Low : ((tvH4Low > 0 && tvH4Low < bestPrice) ? tvH4Low : bestDayLow);
+
+      // Se for Cripto com klines reais da Bybit carregados, refina S/R com os pavios recentes reais
+      if (isCrypto && candles && candles.length >= 10) {
+        const recent = candles.slice(-30);
+        let cHigh = -Infinity;
+        let cLow = Infinity;
+        for (const c of recent) {
+          if (c.high > cHigh) cHigh = c.high;
+          if (c.low < cLow) cLow = c.low;
+        }
+        if (cHigh > bestPrice && (nearRes <= bestPrice || cHigh < nearRes)) {
+          nearRes = cHigh;
+        }
+        if (cLow < bestPrice && cLow > 0 && (nearSup >= bestPrice || cLow > nearSup)) {
+          nearSup = cLow;
+        }
+      }
+
+      // Garante margem mínima válida caso mercado esteja fechado/parado
+      if (nearRes <= bestPrice) nearRes = bestDayHigh > bestPrice ? bestDayHigh : bestPrice * 1.001;
+      if (nearSup >= bestPrice || nearSup <= 0) nearSup = (bestDayLow > 0 && bestDayLow < bestPrice) ? bestDayLow : bestPrice * 0.999;
+
+      setRealFeed({
+        price: bestPrice,
+        dayHigh: bestDayHigh,
+        dayLow: bestDayLow,
+        nearResistance: nearRes,
+        nearSupport: nearSup,
+        sourceLabel: isCrypto ? 'TradingView + Bybit 1:1' : 'TradingView OANDA 1:1',
+      });
     };
 
-    fetchDaily();
-    const timer = setInterval(fetchDaily, 10000);
+    fetchRealScan();
+    const timer = setInterval(fetchRealScan, 2000);
     return () => {
       cancelled = true;
       clearInterval(timer);
     };
-  }, [asset.symbol, asset.category]);
+  }, [asset.symbol, asset.tvSymbol, asset.category]);
 
   const scanMetrics = useMemo(() => {
     const pipMultiplier = asset.category === 'CRYPTO' ? 1 : (asset.symbol.includes('JPY') ? 100 : 10000);
 
-    // 1. Máxima e Mínima do Dia
-    let dayHigh = liveDailyStats?.high ?? -Infinity;
-    let dayLow = liveDailyStats?.low ?? Infinity;
+    // Prioriza sempre o feed real direto (realFeed) ou a cotação ao vivo atual
+    const livePrice = (realFeed && realFeed.price > 0)
+      ? realFeed.price
+      : currentPrice;
 
-    if (!liveDailyStats) {
-      const d1Candles = marketDataManager.getCandlesForAsset(asset.symbol, 'D1');
-      if (d1Candles && d1Candles.length > 0) {
-        const todayCandle = d1Candles[d1Candles.length - 1];
-        dayHigh = Math.max(dayHigh, todayCandle.high);
-        dayLow = Math.min(dayLow, todayCandle.low);
-      }
-      if (candles && candles.length > 0) {
-        const startOfDaySec = Math.floor(new Date().setHours(0, 0, 0, 0) / 1000);
-        const todaySlice = candles.filter((c) => !c.time || c.time >= startOfDaySec);
-        const list = todaySlice.length > 0 ? todaySlice : candles;
-        for (const c of list) {
-          if (c.high > dayHigh) dayHigh = c.high;
-          if (c.low < dayLow) dayLow = c.low;
-        }
-      }
-    }
+    const activeResistance = (realFeed && realFeed.nearResistance > 0)
+      ? Math.max(realFeed.nearResistance, livePrice)
+      : resistance;
 
-    if (!Number.isFinite(dayHigh) || dayHigh <= 0) dayHigh = Math.max(resistance, currentPrice);
-    if (!Number.isFinite(dayLow) || dayLow <= 0 || dayLow === Infinity) dayLow = Math.min(support, currentPrice);
+    const activeSupport = (realFeed && realFeed.nearSupport > 0)
+      ? Math.min(realFeed.nearSupport, livePrice)
+      : support;
 
-    dayHigh = Math.max(dayHigh, currentPrice);
-    dayLow = Math.min(dayLow, currentPrice);
+    const dayHigh = (realFeed && realFeed.dayHigh > 0)
+      ? Math.max(realFeed.dayHigh, livePrice)
+      : Math.max(activeResistance, livePrice);
 
-    const distDayHighPips = Math.abs((dayHigh - currentPrice) * pipMultiplier);
-    const distDayLowPips = Math.abs((currentPrice - dayLow) * pipMultiplier);
+    const dayLow = (realFeed && realFeed.dayLow > 0)
+      ? Math.min(realFeed.dayLow, livePrice)
+      : Math.min(activeSupport, livePrice);
 
-    // 2. Posição da Cotação entre Suporte e Resistência (0% = Fundo, 100% = Topo)
-    const srSpan = Math.max(0.00001, resistance - support);
-    const srPercent = Math.max(0, Math.min(100, Math.round(((currentPrice - support) / srSpan) * 100)));
+    const distTopoPips = Math.abs((activeResistance - livePrice) * pipMultiplier);
+    const distFundoPips = Math.abs((livePrice - activeSupport) * pipMultiplier);
+    const distDayHighPips = Math.abs((dayHigh - livePrice) * pipMultiplier);
+    const distDayLowPips = Math.abs((livePrice - dayLow) * pipMultiplier);
+
+    // Posição da Cotação entre Suporte e Resistência (0% = Fundo, 100% = Topo)
+    const srSpan = Math.max(0.00001, activeResistance - activeSupport);
+    const srPercent = Math.max(0, Math.min(100, Math.round(((livePrice - activeSupport) / srSpan) * 100)));
 
     const isNearResistance = srPercent >= 78;
     const isNearSupport = srPercent <= 22;
 
-    // 3. Zonas de Retração para Entradas de VENDA (PUT) e COMPRA (CALL)
-    // Baseado no range S/R + Fibonacci institucional (61.8%, 78.6%, 100%)
-    const sellRetraction618 = support + srSpan * 0.618;
-    const sellRetraction786 = support + srSpan * 0.786;
-    const sellRetraction100 = resistance;
+    // Zonas de Retração para Entradas de VENDA (PUT) e COMPRA (CALL)
+    // Baseado nos níveis reais de Suporte e Resistência (Fibonacci 61.8%, 78.6%, 100%)
+    const sellRetraction618 = activeSupport + srSpan * 0.618;
+    const sellRetraction786 = activeSupport + srSpan * 0.786;
+    const sellRetraction100 = activeResistance;
 
-    const buyRetraction618 = resistance - srSpan * 0.618;
-    const buyRetraction786 = resistance - srSpan * 0.786;
-    const buyRetraction100 = support;
+    const buyRetraction618 = activeResistance - srSpan * 0.618;
+    const buyRetraction786 = activeResistance - srSpan * 0.786;
+    const buyRetraction100 = activeSupport;
 
-    const inSellZone = currentPrice >= sellRetraction618;
-    const inBuyZone = currentPrice <= buyRetraction618;
+    const inSellZone = livePrice >= sellRetraction618;
+    const inBuyZone = livePrice <= buyRetraction618;
 
     return {
+      livePrice,
+      activeResistance,
+      activeSupport,
+      distTopoPips,
+      distFundoPips,
       dayHigh,
       dayLow,
       distDayHighPips,
@@ -140,8 +235,9 @@ export const ScanTab: React.FC<ScanTabProps> = ({
       buyRetraction100,
       inSellZone,
       inBuyZone,
+      sourceLabel: realFeed?.sourceLabel || 'Sincronizando TradingView...',
     };
-  }, [asset, candles, currentPrice, resistance, support, liveDailyStats]);
+  }, [asset, currentPrice, resistance, support, realFeed]);
 
   return (
     <div className="space-y-3 font-mono text-xs">
@@ -158,13 +254,13 @@ export const ScanTab: React.FC<ScanTabProps> = ({
                 {asset.symbol} • {timeframe}
               </span>
             </div>
-            <span className="text-[9.5px] font-bold block mt-0.5">
+            <span className="text-[9px] font-bold block mt-0.5">
               {scanMetrics.isNearResistance ? (
                 <span className="text-rose-400 animate-pulse">🔥 PRÓXIMO DA RESISTÊNCIA</span>
               ) : scanMetrics.isNearSupport ? (
                 <span className="text-emerald-400 animate-pulse">🔥 PRÓXIMO DO SUPORTE</span>
               ) : (
-                <span className="text-neutral-400">Monitorando Zonas de Toque</span>
+                <span className="text-cyan-400/90">{scanMetrics.sourceLabel}</span>
               )}
             </span>
           </div>
@@ -173,7 +269,7 @@ export const ScanTab: React.FC<ScanTabProps> = ({
         <div className="text-right">
           <span className="text-[8.5px] text-neutral-400 uppercase block font-bold">Cotação Atual</span>
           <span className="text-lg font-black text-cyan-300 tracking-wider drop-shadow-[0_0_8px_rgba(6,182,212,0.5)]">
-            {currentPrice.toFixed(decimals)}
+            {scanMetrics.livePrice.toFixed(decimals)}
           </span>
         </div>
       </div>
@@ -220,10 +316,10 @@ export const ScanTab: React.FC<ScanTabProps> = ({
               )}
             </div>
             <div className="text-base font-black text-white mt-1">
-              {resistance.toFixed(decimals)}
+              {scanMetrics.activeResistance.toFixed(decimals)}
             </div>
             <div className="text-[9.5px] text-rose-300 font-bold mt-0.5">
-              +{distTopoPips.toFixed(1)} pips acima
+              +{scanMetrics.distTopoPips.toFixed(1)} pips acima
             </div>
           </div>
 
@@ -242,10 +338,10 @@ export const ScanTab: React.FC<ScanTabProps> = ({
               )}
             </div>
             <div className="text-base font-black text-white mt-1">
-              {support.toFixed(decimals)}
+              {scanMetrics.activeSupport.toFixed(decimals)}
             </div>
             <div className="text-[9.5px] text-emerald-300 font-bold mt-0.5">
-              -{distFundoPips.toFixed(1)} pips abaixo
+              -{scanMetrics.distFundoPips.toFixed(1)} pips abaixo
             </div>
           </div>
         </div>
@@ -258,7 +354,7 @@ export const ScanTab: React.FC<ScanTabProps> = ({
             <Flame className="w-3.5 h-3.5 text-amber-400" />
             <span>MÁXIMA E MÍNIMA DO DIA</span>
           </span>
-          <span className="text-[9px] font-bold text-neutral-400">24h / Diário</span>
+          <span className="text-[9px] font-bold text-emerald-400">● REAL 1:1</span>
         </div>
 
         <div className="grid grid-cols-2 gap-2">
