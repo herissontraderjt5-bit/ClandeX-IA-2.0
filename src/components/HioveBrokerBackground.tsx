@@ -82,19 +82,10 @@ export const HioveBrokerBackground: React.FC<HioveBrokerBackgroundProps> = ({
   onOpenExtension,
   onToggleSound,
 }) => {
-  // Modo padrão: SEMPRE abre no site/login direto da corretora (Hiove por padrão ou URL salva)
+  // Modo padrão: SEMPRE abre no site/login direto da Hiove conforme solicitado
   const [bgMode, setBgMode] = useState<BackgroundMode>('LIVE_SITE');
   const [iframeKey, setIframeKey] = useState<number>(0);
-  const [forceExternalIframe, setForceExternalIframe] = useState<boolean>(false);
   const activeBrokerUrl = brokerUrl && brokerUrl.trim() ? brokerUrl.trim() : HIOVE_LOGIN_URL;
-  const isHioveSite = /hiove\.(com|io)/i.test(activeBrokerUrl);
-  const brokerDomain = (() => {
-    try {
-      return new URL(activeBrokerUrl).hostname.replace(/^www\./, '');
-    } catch {
-      return activeBrokerUrl;
-    }
-  })();
   const [accountType, setAccountType] = useState<'DEMO' | 'REAL'>('DEMO');
   const [demoBalance, setDemoBalance] = useState<number>(10000.00);
   const [realBalance, setRealBalance] = useState<number>(1850.50);
@@ -292,84 +283,15 @@ export const HioveBrokerBackground: React.FC<HioveBrokerBackgroundProps> = ({
           </header>
         )}
 
-        {/* Live Broker Website Iframe OR Safe External Broker Launcher + TradingView Background */}
+        {/* Live Hiove Website Iframe Filling 100% Background */}
         <div className="flex-1 w-full h-full relative bg-[#090d16]">
-          {isHioveSite || forceExternalIframe ? (
-            <>
-              <iframe
-                key={`${iframeKey}-${brokerReloadKey || 0}-${activeBrokerUrl}`}
-                src={activeBrokerUrl}
-                title="Plataforma da Corretora"
-                className="w-full h-full border-0 block"
-                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-              />
-              {!isHioveSite && (
-                <div className="absolute top-3 right-3 z-20 flex items-center gap-2 bg-neutral-950/90 border border-neutral-700 px-3 py-1.5 rounded-xl text-xs font-mono shadow-xl backdrop-blur-md">
-                  <button
-                    type="button"
-                    onClick={() => window.open(activeBrokerUrl, '_blank', 'noopener,noreferrer')}
-                    className="px-2.5 py-1 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-neutral-950 font-black flex items-center gap-1 cursor-pointer"
-                  >
-                    <ExternalLink className="w-3.5 h-3.5" />
-                    <span>Abrir {brokerDomain}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setForceExternalIframe(false)}
-                    className="px-2 py-1 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-300 cursor-pointer"
-                  >
-                    Usar TradingView
-                  </button>
-                </div>
-              )}
-            </>
-          ) : (
-            <div className="relative w-full h-full flex flex-col">
-              {/* Gráfico TradingView Oficial ao vivo no fundo para não ficar tela cinza de erro */}
-              <div className="flex-1 w-full h-full opacity-90">
-                <TradingViewWidget
-                  symbol={currentAsset.tvSymbol}
-                  timeframe={timeframe}
-                  mode="CHART"
-                  className="w-full h-full"
-                />
-              </div>
-
-              {/* Barra Flutuante de Acesso Direto à Corretora Externa (sem bloqueio de iframe) */}
-              <div className="absolute top-4 right-4 z-20 max-w-md p-4 rounded-2xl bg-[#0a0f1d]/95 border border-cyan-500/50 shadow-[0_0_30px_rgba(6,182,212,0.3)] backdrop-blur-xl font-mono space-y-3">
-                <div className="flex items-start gap-2.5">
-                  <AlertTriangle className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
-                  <div className="space-y-1">
-                    <span className="text-xs font-black text-white block">
-                      {brokerDomain} bloqueia exibição em iframe
-                    </span>
-                    <p className="text-[10.5px] text-neutral-400 leading-relaxed">
-                      Por segurança do navegador, corretoras como Pocket Option, Quotex e IQ Option não abrem dentro de outra página. Abra em janela separada ou lado a lado:
-                    </p>
-                  </div>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => window.open(activeBrokerUrl, '_blank', 'noopener,noreferrer')}
-                    className="flex-1 py-2 px-3 rounded-xl bg-gradient-to-r from-cyan-500 to-emerald-500 hover:from-cyan-400 hover:to-emerald-400 text-neutral-950 font-black text-xs flex items-center justify-center gap-1.5 cursor-pointer shadow-lg"
-                  >
-                    <ExternalLink className="w-3.5 h-3.5" />
-                    <span>Abrir {brokerDomain}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setForceExternalIframe(true)}
-                    className="py-2 px-2.5 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-700 text-neutral-300 text-[10.5px] font-bold cursor-pointer"
-                    title="Tentar carregar dentro do iframe mesmo assim"
-                  >
-                    Tentar Iframe
-                  </button>
-                </div>
-              </div>
-            </div>
-          )}
+          <iframe
+            key={`${iframeKey}-${brokerReloadKey || 0}-${activeBrokerUrl}`}
+            src={activeBrokerUrl}
+            title="Corretora Hiove - Login Traderoom ETHUSDT"
+            className="w-full h-full border-0 block"
+            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+          />
         </div>
       </div>
     );

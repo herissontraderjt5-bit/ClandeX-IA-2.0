@@ -548,11 +548,14 @@ export default function App() {
     signalEngine.triggerSimulationCancel(dir, asset.symbol, asset.currentPrice);
   }, [confluences.direction, asset.symbol, asset.currentPrice]);
 
-  // URL da Corretora / Plataforma em segundo plano (Padrão: Hiove, editável e salvo pelo usuário)
+  // URL da Corretora / Plataforma em segundo plano (Padrão: Hiove)
   const [brokerUrl, setBrokerUrl] = useState<string>(() => {
     try {
       const saved = localStorage.getItem('clandex_ia_broker_url_v1');
-      if (saved && saved.trim()) return saved.trim();
+      if (saved && saved.trim() && !/pocketoption/i.test(saved)) {
+        return saved.trim();
+      }
+      localStorage.setItem('clandex_ia_broker_url_v1', HIOVE_LOGIN_URL);
     } catch { }
     return HIOVE_LOGIN_URL;
   });
