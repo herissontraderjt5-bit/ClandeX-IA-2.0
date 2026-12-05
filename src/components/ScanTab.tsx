@@ -33,10 +33,31 @@ interface RealScanFeed {
   sourceLabel: string;
 }
 
+function toBybitInterval(tf: TimeFrame): string {
+  switch (tf) {
+    case 'M1':
+    case 'M2':
+      return '1';
+    case 'M5':
+      return '5';
+    case 'M15':
+      return '15';
+    case 'M30':
+      return '30';
+    case 'H1':
+      return '60';
+    case 'H4':
+      return '240';
+    case 'D1':
+      return 'D';
+    default:
+      return '15';
+  }
+}
+
 export const ScanTab: React.FC<ScanTabProps> = ({
   asset,
   timeframe,
-  candles,
   currentPrice,
   resistance,
   support,
@@ -44,8 +65,9 @@ export const ScanTab: React.FC<ScanTabProps> = ({
 }) => {
   const [realFeed, setRealFeed] = useState<RealScanFeed | null>(null);
 
-  // Busca 100% em tempo real direto do TradingView Scanner (+ Bybit para Cripto)
-  // Elimina completamente qualquer leitura de vela simulada/determinística!
+  // Busca 100% em tempo real direto da vela Diária (1D) e do Timeframe ativo
+  // - Máxima e Mínima do Dia: vela D1 oficial do dia atual (00:00 UTC), NÃO ticker rolante 24h!
+  // - Suporte e Resistência: topos e fundos reais das últimas 50 velas no timeframe ativo (Bybit Klines / TradingView).
   useEffect(() => {
     let cancelled = false;
 
@@ -63,7 +85,7 @@ export const ScanTab: React.FC<ScanTabProps> = ({
       let tvH4High = 0;
       let tvH4Low = 0;
 
-      // 1. Consulta direta ao Scanner Oficial do TradingView
+      // 1. Consulta direta ao Scanner Oficial do TradingView (close, high/low do dia 1D, H1, H4)
       try {
         const res = await fetch(tvEndpoint, {
           method: 'POST',
@@ -88,21 +110,48 @@ export const ScanTab: React.FC<ScanTabProps> = ({
         }
       } catch { }
 
-      // 2. Para Cripto, complementa com Bybit Spot 24h Ticker em tempo real (0ms de atraso)
+      // 2. Para Cripto, consulta direto a vela D1 oficial do dia + últimas 50 velas do timeframe ativo na Bybit
       let bybitPrice = 0;
-      let bybitHigh = 0;
-      let bybitLow = 0;
+      let bybitD1High = 0;
+      let bybitD1Low = 0;
+      let bybitTfHigh = 0;
+      let bybitTfLow = 0;
+
       if (isCrypto) {
+        const pair = getBybitPair(asset.symbol);
+        const tfInterval = toBybitInterval(timeframe);
         try {
-          const pair = getBybitPair(asset.symbol);
-          const res = await fetch(`https://api.bybit.com/v5/market/tickers?category=spot&symbol=${pair}`);
-          if (res.ok) {
-            const json = await res.json();
-            const item = json?.result?.list?.[0];
-            if (item) {
-              bybitPrice = parseFloat(item.lastPrice) || 0;
-              bybitHigh = parseFloat(item.highPrice24h) || 0;
-              bybitLow = parseFloat(item.lowPrice24h) || 0;
+          const [d1Res, tfRes] = await Promise.all([
+            fetch(`https://api.bybit.com/v5/market/kline?category=spot&symbol=${pair}&interval=D&limit=1`),
+            fetch(`https://api.bybit.com/v5/market/kline?category=spot&symbol=${pair}&interval=${tfInterval}&limit=50`),
+          ]);
+
+          if (d1Res.ok) {
+            const d1Json = await d1Res.json();
+            const d1Bar = d1Json?.result?.list?.[0];
+            if (Array.isArray(d1Bar)) {
+              bybitD1High = parseFloat(d1Bar[2]) || 0;
+              bybitD1Low = parseFloat(d1Bar[3]) || 0;
+              bybitPrice = parseFloat(d1Bar[4]) || 0;
+            }
+          }
+
+          if (tfRes.ok) {
+            const tfJson = await tfRes.json();
+            const tfList = tfJson?.result?.list;
+            if (Array.isArray(tfList) && tfList.length > 0) {
+              let maxH = -Infinity;
+              let minL = Infinity;
+              for (const k of tfList) {
+                const h = parseFloat(k[2]);
+                const l = parseFloat(k[3]);
+                if (h > maxH) maxH = h;
+                if (l < minL) minL = l;
+              }
+              if (Number.isFinite(maxH) && maxH > 0) bybitTfHigh = maxH;
+              if (Number.isFinite(minL) && minL > 0) bybitTfLow = minL;
+              const latestClose = parseFloat(tfList[0]?.[4]);
+              if (latestClose > 0) bybitPrice = latestClose;
             }
           }
         } catch { }
@@ -114,36 +163,26 @@ export const ScanTab: React.FC<ScanTabProps> = ({
         ? bybitPrice
         : (tvPrice > 0 ? tvPrice : currentPrice);
 
-      const bestDayHigh = (isCrypto && bybitHigh > 0)
-        ? Math.max(bybitHigh, bestPrice)
+      // Máxima e Mínima do Dia = exclusivamente a vela Diária (1D) do dia atual
+      const bestDayHigh = (isCrypto && bybitD1High > 0)
+        ? Math.max(bybitD1High, bestPrice)
         : (tvDayHigh > 0 ? Math.max(tvDayHigh, bestPrice) : Math.max(resistance, bestPrice));
 
-      const bestDayLow = (isCrypto && bybitLow > 0)
-        ? Math.min(bybitLow, bestPrice)
+      const bestDayLow = (isCrypto && bybitD1Low > 0)
+        ? Math.min(bybitD1Low, bestPrice)
         : (tvDayLow > 0 ? Math.min(tvDayLow, bestPrice) : Math.min(support, bestPrice));
 
-      // Resistência & Suporte próximos reais (prioriza H1 do TradingView, depois H4, depois velas reais)
-      let nearRes = tvH1High > bestPrice ? tvH1High : (tvH4High > bestPrice ? tvH4High : bestDayHigh);
-      let nearSup = (tvH1Low > 0 && tvH1Low < bestPrice) ? tvH1Low : ((tvH4Low > 0 && tvH4Low < bestPrice) ? tvH4Low : bestDayLow);
-
-      // Se for Cripto com klines reais da Bybit carregados, refina S/R com os pavios recentes reais
-      if (isCrypto && candles && candles.length >= 10) {
-        const recent = candles.slice(-30);
-        let cHigh = -Infinity;
-        let cLow = Infinity;
-        for (const c of recent) {
-          if (c.high > cHigh) cHigh = c.high;
-          if (c.low < cLow) cLow = c.low;
-        }
-        if (cHigh > bestPrice && (nearRes <= bestPrice || cHigh < nearRes)) {
-          nearRes = cHigh;
-        }
-        if (cLow < bestPrice && cLow > 0 && (nearSup >= bestPrice || cLow > nearSup)) {
-          nearSup = cLow;
-        }
+      // Resistência e Suporte reais do timeframe ativo
+      let nearRes = 0;
+      let nearSup = 0;
+      if (isCrypto && bybitTfHigh > 0 && bybitTfLow > 0) {
+        nearRes = Math.max(bybitTfHigh, bestPrice);
+        nearSup = Math.min(bybitTfLow, bestPrice);
+      } else {
+        nearRes = tvH1High > bestPrice ? tvH1High : (tvH4High > bestPrice ? tvH4High : bestDayHigh);
+        nearSup = (tvH1Low > 0 && tvH1Low < bestPrice) ? tvH1Low : ((tvH4Low > 0 && tvH4Low < bestPrice) ? tvH4Low : bestDayLow);
       }
 
-      // Garante margem mínima válida caso mercado esteja fechado/parado
       if (nearRes <= bestPrice) nearRes = bestDayHigh > bestPrice ? bestDayHigh : bestPrice * 1.001;
       if (nearSup >= bestPrice || nearSup <= 0) nearSup = (bestDayLow > 0 && bestDayLow < bestPrice) ? bestDayLow : bestPrice * 0.999;
 
@@ -153,7 +192,7 @@ export const ScanTab: React.FC<ScanTabProps> = ({
         dayLow: bestDayLow,
         nearResistance: nearRes,
         nearSupport: nearSup,
-        sourceLabel: isCrypto ? 'TradingView + Bybit 1:1' : 'TradingView OANDA 1:1',
+        sourceLabel: isCrypto ? `Bybit / TradingView (${timeframe} & 1D)` : 'TradingView OANDA (1:1)',
       });
     };
 
@@ -163,12 +202,14 @@ export const ScanTab: React.FC<ScanTabProps> = ({
       cancelled = true;
       clearInterval(timer);
     };
-  }, [asset.symbol, asset.tvSymbol, asset.category]);
+  }, [asset.symbol, asset.tvSymbol, asset.category, timeframe]);
 
   const scanMetrics = useMemo(() => {
-    const pipMultiplier = asset.category === 'CRYPTO' ? 1 : (asset.symbol.includes('JPY') ? 100 : 10000);
+    const isCrypto = asset.category === 'CRYPTO';
+    const pipMultiplier = isCrypto ? 1 : (asset.symbol.includes('JPY') ? 100 : 10000);
+    const distDecimals = isCrypto ? Math.min(decimals, 2) : 1;
+    const distUnit = isCrypto ? 'pts' : 'pips';
 
-    // Prioriza sempre o feed real direto (realFeed) ou a cotação ao vivo atual
     const livePrice = (realFeed && realFeed.price > 0)
       ? realFeed.price
       : currentPrice;
@@ -220,10 +261,12 @@ export const ScanTab: React.FC<ScanTabProps> = ({
       activeSupport,
       distTopoPips,
       distFundoPips,
-      dayHigh,
-      dayLow,
       distDayHighPips,
       distDayLowPips,
+      distDecimals,
+      distUnit,
+      dayHigh,
+      dayLow,
       srPercent,
       isNearResistance,
       isNearSupport,
@@ -237,7 +280,7 @@ export const ScanTab: React.FC<ScanTabProps> = ({
       inBuyZone,
       sourceLabel: realFeed?.sourceLabel || 'Sincronizando TradingView...',
     };
-  }, [asset, currentPrice, resistance, support, realFeed]);
+  }, [asset, currentPrice, resistance, support, realFeed, decimals]);
 
   return (
     <div className="space-y-3 font-mono text-xs">
@@ -279,7 +322,7 @@ export const ScanTab: React.FC<ScanTabProps> = ({
         <div className="flex items-center justify-between border-b border-neutral-800 pb-1.5">
           <span className="text-[10.5px] font-black text-white uppercase tracking-wider flex items-center gap-1.5">
             <Activity className="w-3.5 h-3.5 text-cyan-400" />
-            <span>SUPORTE & RESISTÊNCIA PRÓXIMOS</span>
+            <span>SUPORTE & RESISTÊNCIA ({timeframe})</span>
           </span>
           <span className="text-[9px] font-bold text-cyan-300 bg-cyan-950/60 px-2 py-0.5 rounded border border-cyan-500/30">
             Posição: {scanMetrics.srPercent}%
@@ -319,7 +362,7 @@ export const ScanTab: React.FC<ScanTabProps> = ({
               {scanMetrics.activeResistance.toFixed(decimals)}
             </div>
             <div className="text-[9.5px] text-rose-300 font-bold mt-0.5">
-              +{scanMetrics.distTopoPips.toFixed(1)} pips acima
+              +{scanMetrics.distTopoPips.toFixed(scanMetrics.distDecimals)} {scanMetrics.distUnit} acima
             </div>
           </div>
 
@@ -341,20 +384,20 @@ export const ScanTab: React.FC<ScanTabProps> = ({
               {scanMetrics.activeSupport.toFixed(decimals)}
             </div>
             <div className="text-[9.5px] text-emerald-300 font-bold mt-0.5">
-              -{scanMetrics.distFundoPips.toFixed(1)} pips abaixo
+              -{scanMetrics.distFundoPips.toFixed(scanMetrics.distDecimals)} {scanMetrics.distUnit} abaixo
             </div>
           </div>
         </div>
       </div>
 
-      {/* 2. MÁXIMA E MÍNIMA DO DIA */}
+      {/* 2. MÁXIMA E MÍNIMA DO DIA (VELA D1 OFICIAL) */}
       <div className="p-3 rounded-2xl bg-neutral-950/90 border border-amber-500/40 space-y-2 shadow-xl">
         <div className="flex items-center justify-between border-b border-neutral-800 pb-1.5">
           <span className="text-[10.5px] font-black text-amber-300 uppercase tracking-wider flex items-center gap-1.5">
             <Flame className="w-3.5 h-3.5 text-amber-400" />
             <span>MÁXIMA E MÍNIMA DO DIA</span>
           </span>
-          <span className="text-[9px] font-bold text-emerald-400">● REAL 1:1</span>
+          <span className="text-[9px] font-bold text-emerald-400">● VELA 1D REAL</span>
         </div>
 
         <div className="grid grid-cols-2 gap-2">
@@ -367,7 +410,7 @@ export const ScanTab: React.FC<ScanTabProps> = ({
               {scanMetrics.dayHigh.toFixed(decimals)}
             </div>
             <div className="text-[9px] text-neutral-400 mt-0.5">
-              Dist: <strong className="text-amber-300">{scanMetrics.distDayHighPips.toFixed(1)} p</strong>
+              Dist: <strong className="text-amber-300">{scanMetrics.distDayHighPips.toFixed(scanMetrics.distDecimals)} {scanMetrics.distUnit}</strong>
             </div>
           </div>
 
@@ -380,7 +423,7 @@ export const ScanTab: React.FC<ScanTabProps> = ({
               {scanMetrics.dayLow.toFixed(decimals)}
             </div>
             <div className="text-[9px] text-neutral-400 mt-0.5">
-              Dist: <strong className="text-cyan-300">{scanMetrics.distDayLowPips.toFixed(1)} p</strong>
+              Dist: <strong className="text-cyan-300">{scanMetrics.distDayLowPips.toFixed(scanMetrics.distDecimals)} {scanMetrics.distUnit}</strong>
             </div>
           </div>
         </div>
