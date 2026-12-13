@@ -346,7 +346,7 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
   onReloadBroker,
 }) => {
   const [brokerUrlInput, setBrokerUrlInput] = useState<string>(
-    () => brokerUrl || 'https://app.hiove.com/auth/login?redirect=%2Ftraderoom%3Fticker%3DETHUSDT'
+    () => brokerUrl || 'https://ezynex.com/trade'
   );
   useEffect(() => {
     if (brokerUrl) setBrokerUrlInput(brokerUrl);
@@ -3235,14 +3235,14 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
                     <button
                       type="button"
                       onClick={() => {
-                        const defaultUrl = 'https://app.hiove.com/auth/login?redirect=%2Ftraderoom%3Fticker%3DETHUSDT';
+                        const defaultUrl = 'https://ezynex.com/trade';
                         setBrokerUrlInput(defaultUrl);
                         if (onChangeBrokerUrl) onChangeBrokerUrl(defaultUrl);
                       }}
                       className="text-[9.5px] text-cyan-400 hover:text-cyan-300 font-bold cursor-pointer transition-colors"
-                      title="Restaurar corretora padrão (Hiove)"
+                      title="Restaurar corretora padrão (Ezynex)"
                     >
-                      Padrão Hiove
+                      Padrão Ezynex
                     </button>
                   </div>
 
@@ -3261,7 +3261,7 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
                           onChangeBrokerUrl(brokerUrlInput);
                         }
                       }}
-                      placeholder="https://app.hiove.com/..."
+                      placeholder="https://ezynex.com/trade"
                       className="flex-1 min-w-0 bg-black/60 border border-neutral-800 focus:border-cyan-500/70 rounded-xl px-3 py-2 text-[11px] text-neutral-200 font-mono focus:outline-none transition-colors"
                     />
                     <button
@@ -3280,7 +3280,7 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
                     </button>
                   </div>
                   <p className="text-[9.5px] text-neutral-500 leading-snug">
-                    Salvo automaticamente. Padrão: Hiove.
+                    Salvo automaticamente. Padrão: Ezynex.
                   </p>
                 </div>
 

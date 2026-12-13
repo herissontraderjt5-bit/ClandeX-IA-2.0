@@ -33,7 +33,7 @@ import { isForexMarketOpen } from '../services/marketData';
 import { TradingViewWidget } from './TradingViewWidget';
 import { formatBrasiliaTime } from '../utils/timeFormat';
 
-export const HIOVE_LOGIN_URL = 'https://app.hiove.com/auth/login?redirect=%2Ftraderoom%3Fticker%3DETHUSDT';
+export const HIOVE_LOGIN_URL = 'https://ezynex.com/trade';
 
 export type BackgroundMode = 'TRADINGVIEW' | 'PLATFORM' | 'LIVE_SITE';
 
@@ -288,7 +288,7 @@ export const HioveBrokerBackground: React.FC<HioveBrokerBackgroundProps> = ({
           <iframe
             key={`${iframeKey}-${brokerReloadKey || 0}-${activeBrokerUrl}`}
             src={activeBrokerUrl}
-            title="Corretora Hiove - Login Traderoom ETHUSDT"
+            title="Corretora Ezynex"
             className="w-full h-full border-0 block"
             allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
           />
