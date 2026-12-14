@@ -346,7 +346,7 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
   onReloadBroker,
 }) => {
   const [brokerUrlInput, setBrokerUrlInput] = useState<string>(
-    () => brokerUrl || 'https://ezynex.com/trade'
+    () => brokerUrl || 'https://app.hiove.com/auth/login?redirect=%2Ftraderoom%3Fticker%3DETHUSDT'
   );
   useEffect(() => {
     if (brokerUrl) setBrokerUrlInput(brokerUrl);
@@ -1936,8 +1936,8 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
                           type="button"
                           onClick={() => handleToggleScoreboardMode(true)}
                           className={`px-1.5 py-0.5 rounded text-[8px] font-black uppercase transition-all cursor-pointer ${isManualScoreboard
-                              ? 'bg-cyan-500 text-neutral-950 shadow-[0_0_6px_rgba(6,182,212,0.6)]'
-                              : 'text-neutral-500 hover:text-white'
+                            ? 'bg-cyan-500 text-neutral-950 shadow-[0_0_6px_rgba(6,182,212,0.6)]'
+                            : 'text-neutral-500 hover:text-white'
                             }`}
                           title="Placar Manual: Você adiciona/remove e confirma resultados livremente"
                         >
@@ -1947,8 +1947,8 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
                           type="button"
                           onClick={() => handleToggleScoreboardMode(false)}
                           className={`px-1.5 py-0.5 rounded text-[8px] font-black uppercase transition-all cursor-pointer ${!isManualScoreboard
-                              ? 'bg-neutral-700 text-white'
-                              : 'text-neutral-500 hover:text-white'
+                            ? 'bg-neutral-700 text-white'
+                            : 'text-neutral-500 hover:text-white'
                             }`}
                           title="Placar Automático: A IA computa automaticamente ao fechar a vela"
                         >
@@ -2068,8 +2068,8 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
                         type="button"
                         onClick={() => onSelectTimeframe(tf)}
                         className={`px-2.5 py-1 rounded-lg font-mono text-[10.5px] font-bold transition-all cursor-pointer ${timeframe === tf
-                            ? 'bg-neutral-800 text-white border border-neutral-600 shadow-sm'
-                            : 'text-neutral-400 hover:text-white'
+                          ? 'bg-neutral-800 text-white border border-neutral-600 shadow-sm'
+                          : 'text-neutral-400 hover:text-white'
                           }`}
                       >
                         {tf}
@@ -2081,8 +2081,8 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
                     type="button"
                     onClick={onToggleAnalysis}
                     className={`px-2.5 py-1.5 rounded-xl font-mono text-[10.5px] font-bold border flex items-center gap-1.5 transition-all cursor-pointer ${isAnalyzing
-                        ? 'bg-rose-950/60 hover:bg-rose-900/70 text-rose-300 border-rose-500/50'
-                        : 'bg-emerald-950/60 hover:bg-emerald-900/70 text-emerald-300 border-emerald-500/50'
+                      ? 'bg-rose-950/60 hover:bg-rose-900/70 text-rose-300 border-rose-500/50'
+                      : 'bg-emerald-950/60 hover:bg-emerald-900/70 text-emerald-300 border-emerald-500/50'
                       }`}
                   >
                     {isAnalyzing ? (
@@ -2117,8 +2117,8 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
                   /* ESTÁGIO 1: SINAL EM ANDAMENTO (Estilo Terminal Limpo) */
                   <div
                     className={`p-4 rounded-2xl border transition-all shadow-2xl space-y-3 ${activeSignalInfo.direction === 'CALL'
-                        ? 'bg-[#081512]/95 border-emerald-500/50 shadow-[0_0_25px_rgba(16,185,129,0.2)]'
-                        : 'bg-[#140a0f]/95 border-rose-500/50 shadow-[0_0_25px_rgba(244,63,94,0.2)]'
+                      ? 'bg-[#081512]/95 border-emerald-500/50 shadow-[0_0_25px_rgba(16,185,129,0.2)]'
+                      : 'bg-[#140a0f]/95 border-rose-500/50 shadow-[0_0_25px_rgba(244,63,94,0.2)]'
                       }`}
                   >
                     {/* Header: SINAL EM ANDAMENTO + Timer */}
@@ -2137,8 +2137,8 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
                     {/* Caixa de Horário da Compra / Venda + Timeframe */}
                     <div
                       className={`p-3 rounded-xl border flex items-center justify-between ${activeSignalInfo.direction === 'CALL'
-                          ? 'bg-emerald-950/30 border-emerald-500/35'
-                          : 'bg-rose-950/30 border-rose-500/35'
+                        ? 'bg-emerald-950/30 border-emerald-500/35'
+                        : 'bg-rose-950/30 border-rose-500/35'
                         }`}
                     >
                       <div className="space-y-0.5">
@@ -2196,10 +2196,10 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
                         </span>
                         <span
                           className={`font-mono font-black ${activeSignalInfo.liveStatus === 'WIN'
-                              ? 'text-emerald-400'
-                              : activeSignalInfo.liveStatus === 'LOSS'
-                                ? 'text-rose-400'
-                                : 'text-amber-300'
+                            ? 'text-emerald-400'
+                            : activeSignalInfo.liveStatus === 'LOSS'
+                              ? 'text-rose-400'
+                              : 'text-amber-300'
                             }`}
                         >
                           {activeSignalInfo.curPrice.toFixed(srLevels.decimals)} ({activeSignalInfo.liveStatus})
@@ -2315,8 +2315,8 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
                   /* ESTÁGIO 3: SINAL CONFIRMADO (Estilo Terminal Limpo) */
                   <div
                     className={`p-4 rounded-2xl border transition-all shadow-2xl space-y-3 ${activeSignalInfo.direction === 'CALL'
-                        ? 'bg-[#081512]/95 border-emerald-500/60 shadow-[0_0_25px_rgba(16,185,129,0.25)]'
-                        : 'bg-[#140a0f]/95 border-rose-500/60 shadow-[0_0_25px_rgba(244,63,94,0.25)]'
+                      ? 'bg-[#081512]/95 border-emerald-500/60 shadow-[0_0_25px_rgba(16,185,129,0.25)]'
+                      : 'bg-[#140a0f]/95 border-rose-500/60 shadow-[0_0_25px_rgba(244,63,94,0.25)]'
                       }`}
                   >
                     <div className="flex items-center justify-between">
@@ -2334,8 +2334,8 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
 
                     <div
                       className={`p-3 rounded-xl border flex items-center justify-between ${activeSignalInfo.direction === 'CALL'
-                          ? 'bg-emerald-950/30 border-emerald-500/35'
-                          : 'bg-rose-950/30 border-rose-500/35'
+                        ? 'bg-emerald-950/30 border-emerald-500/35'
+                        : 'bg-rose-950/30 border-rose-500/35'
                         }`}
                     >
                       <div className="space-y-0.5">
@@ -3070,8 +3070,8 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
                         type="button"
                         onClick={() => handleSetPreAlertSeconds(sec)}
                         className={`py-1.5 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${preAlertSeconds === sec
-                            ? 'bg-neutral-800 text-white border border-neutral-600 shadow-sm'
-                            : 'text-neutral-400 hover:text-white'
+                          ? 'bg-neutral-800 text-white border border-neutral-600 shadow-sm'
+                          : 'text-neutral-400 hover:text-white'
                           }`}
                       >
                         {sec}s
@@ -3096,8 +3096,8 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
                         type="button"
                         onClick={() => handleSetMartingaleMode(g.id)}
                         className={`py-1.5 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${martingaleMode === g.id
-                            ? 'bg-neutral-800 text-white border border-neutral-600 shadow-sm'
-                            : 'text-neutral-400 hover:text-white'
+                          ? 'bg-neutral-800 text-white border border-neutral-600 shadow-sm'
+                          : 'text-neutral-400 hover:text-white'
                           }`}
                       >
                         {g.label}
@@ -3125,8 +3125,8 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
                           type="button"
                           onClick={() => onSelectAnalysisProfile && onSelectAnalysisProfile(p.id)}
                           className={`py-1.5 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${isSel
-                              ? 'bg-neutral-800 text-white border border-neutral-600 shadow-sm'
-                              : 'text-neutral-400 hover:text-white'
+                            ? 'bg-neutral-800 text-white border border-neutral-600 shadow-sm'
+                            : 'text-neutral-400 hover:text-white'
                             }`}
                         >
                           {p.label}
@@ -3162,8 +3162,8 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
                             type="button"
                             onClick={() => toggleMonitoredAsset(sym)}
                             className={`py-2 px-2.5 rounded-xl text-left text-[11px] font-mono border transition-all cursor-pointer ${isMonitored
-                                ? 'bg-cyan-950/35 border-cyan-500/70 text-white font-bold shadow-[0_0_10px_rgba(6,182,212,0.18)]'
-                                : 'bg-black/40 border-neutral-800/90 text-neutral-400 hover:text-neutral-200 hover:border-neutral-700'
+                              ? 'bg-cyan-950/35 border-cyan-500/70 text-white font-bold shadow-[0_0_10px_rgba(6,182,212,0.18)]'
+                              : 'bg-black/40 border-neutral-800/90 text-neutral-400 hover:text-neutral-200 hover:border-neutral-700'
                               }`}
                           >
                             {sym}
@@ -3188,8 +3188,8 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
                             type="button"
                             onClick={() => toggleMonitoredAsset(sym)}
                             className={`py-2 px-2.5 rounded-xl text-left text-[11px] font-mono border transition-all cursor-pointer ${isMonitored
-                                ? 'bg-cyan-950/35 border-cyan-500/70 text-white font-bold shadow-[0_0_10px_rgba(6,182,212,0.18)]'
-                                : 'bg-black/40 border-neutral-800/90 text-neutral-400 hover:text-neutral-200 hover:border-neutral-700'
+                              ? 'bg-cyan-950/35 border-cyan-500/70 text-white font-bold shadow-[0_0_10px_rgba(6,182,212,0.18)]'
+                              : 'bg-black/40 border-neutral-800/90 text-neutral-400 hover:text-neutral-200 hover:border-neutral-700'
                               }`}
                           >
                             {sym}
@@ -3214,8 +3214,8 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
                             type="button"
                             onClick={() => toggleMonitoredAsset(sym)}
                             className={`py-2 px-2.5 rounded-xl text-left text-[11px] font-mono border transition-all cursor-pointer ${isMonitored
-                                ? 'bg-cyan-950/35 border-cyan-500/70 text-white font-bold shadow-[0_0_10px_rgba(6,182,212,0.18)]'
-                                : 'bg-black/40 border-neutral-800/90 text-neutral-400 hover:text-neutral-200 hover:border-neutral-700'
+                              ? 'bg-cyan-950/35 border-cyan-500/70 text-white font-bold shadow-[0_0_10px_rgba(6,182,212,0.18)]'
+                              : 'bg-black/40 border-neutral-800/90 text-neutral-400 hover:text-neutral-200 hover:border-neutral-700'
                               }`}
                           >
                             {sym}
@@ -3235,14 +3235,14 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
                     <button
                       type="button"
                       onClick={() => {
-                        const defaultUrl = 'https://ezynex.com/trade';
+                        const defaultUrl = 'https://app.hiove.com/auth/login?redirect=%2Ftraderoom%3Fticker%3DETHUSDT';
                         setBrokerUrlInput(defaultUrl);
                         if (onChangeBrokerUrl) onChangeBrokerUrl(defaultUrl);
                       }}
                       className="text-[9.5px] text-cyan-400 hover:text-cyan-300 font-bold cursor-pointer transition-colors"
-                      title="Restaurar corretora padrão (Ezynex)"
+                      title="Restaurar corretora padrão (Hiove)"
                     >
-                      Padrão Ezynex
+                      Padrão Hiove
                     </button>
                   </div>
 
@@ -3261,7 +3261,7 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
                           onChangeBrokerUrl(brokerUrlInput);
                         }
                       }}
-                      placeholder="https://ezynex.com/trade"
+                      placeholder="https://app.hiove.com/..."
                       className="flex-1 min-w-0 bg-black/60 border border-neutral-800 focus:border-cyan-500/70 rounded-xl px-3 py-2 text-[11px] text-neutral-200 font-mono focus:outline-none transition-colors"
                     />
                     <button
@@ -3280,7 +3280,7 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
                     </button>
                   </div>
                   <p className="text-[9.5px] text-neutral-500 leading-snug">
-                    Salvo automaticamente. Padrão: Ezynex.
+                    Salvo automaticamente. Padrão: Hiove.
                   </p>
                 </div>
 
@@ -3302,11 +3302,10 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
                     <button
                       type="button"
                       onClick={handleRequestNotif}
-                      className={`py-2.5 px-2.5 rounded-xl font-black text-[10.5px] flex items-center justify-center gap-1.5 border transition-all cursor-pointer active:scale-95 ${
-                        notifPermission === 'granted'
+                      className={`py-2.5 px-2.5 rounded-xl font-black text-[10.5px] flex items-center justify-center gap-1.5 border transition-all cursor-pointer active:scale-95 ${notifPermission === 'granted'
                           ? 'bg-emerald-950/60 border-emerald-500/60 text-emerald-300'
                           : 'bg-amber-950/60 hover:bg-amber-900/70 border-amber-500/60 text-amber-300'
-                      }`}
+                        }`}
                     >
                       {notifPermission === 'granted' ? (
                         <>

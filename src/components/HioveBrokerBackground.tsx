@@ -33,7 +33,7 @@ import { isForexMarketOpen } from '../services/marketData';
 import { TradingViewWidget } from './TradingViewWidget';
 import { formatBrasiliaTime } from '../utils/timeFormat';
 
-export const HIOVE_LOGIN_URL = 'https://ezynex.com/trade';
+export const HIOVE_LOGIN_URL = 'https://app.hiove.com/auth/login?redirect=%2Ftraderoom%3Fticker%3DETHUSDT';
 
 export type BackgroundMode = 'TRADINGVIEW' | 'PLATFORM' | 'LIVE_SITE';
 
@@ -247,11 +247,10 @@ export const HioveBrokerBackground: React.FC<HioveBrokerBackgroundProps> = ({
               {onToggleSound && (
                 <button
                   onClick={onToggleSound}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-mono transition-colors cursor-pointer flex items-center gap-1 border ${
-                    soundEnabled
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-mono transition-colors cursor-pointer flex items-center gap-1 border ${soundEnabled
                       ? 'bg-cyan-950/60 text-cyan-300 border-cyan-500/40 hover:bg-cyan-900/60'
                       : 'bg-neutral-900 text-neutral-400 border-neutral-700 hover:text-white'
-                  }`}
+                    }`}
                   title={soundEnabled ? 'Silenciar Alertas Sonoros' : 'Ativar Alertas Sonoros'}
                 >
                   {soundEnabled ? <Volume2 className="w-3 h-3 text-cyan-400" /> : <VolumeX className="w-3 h-3 text-neutral-500" />}
@@ -288,7 +287,7 @@ export const HioveBrokerBackground: React.FC<HioveBrokerBackgroundProps> = ({
           <iframe
             key={`${iframeKey}-${brokerReloadKey || 0}-${activeBrokerUrl}`}
             src={activeBrokerUrl}
-            title="Corretora Ezynex"
+            title="Corretora Hiove - Login Traderoom ETHUSDT"
             className="w-full h-full border-0 block"
             allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
           />
@@ -327,11 +326,10 @@ export const HioveBrokerBackground: React.FC<HioveBrokerBackgroundProps> = ({
                 <button
                   key={a.symbol}
                   onClick={() => onSelectAsset(a.symbol)}
-                  className={`flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-mono transition-all cursor-pointer ${
-                    isSelected
+                  className={`flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-mono transition-all cursor-pointer ${isSelected
                       ? 'bg-[#182035] text-white border border-[#2b3758] shadow-sm'
                       : 'text-neutral-400 hover:text-white hover:bg-[#121827]'
-                  }`}
+                    }`}
                 >
                   <span className="font-bold">{a.symbol}</span>
                   <span className="text-emerald-400 text-[10px] font-bold">
@@ -368,9 +366,8 @@ export const HioveBrokerBackground: React.FC<HioveBrokerBackgroundProps> = ({
             >
               <div className="flex items-center gap-1.5">
                 <span
-                  className={`w-2 h-2 rounded-full ${
-                    accountType === 'DEMO' ? 'bg-amber-400' : 'bg-emerald-400 animate-pulse'
-                  }`}
+                  className={`w-2 h-2 rounded-full ${accountType === 'DEMO' ? 'bg-amber-400' : 'bg-emerald-400 animate-pulse'
+                    }`}
                 />
                 <span className="text-[10px] font-mono text-neutral-400 uppercase tracking-wider">
                   {accountType === 'DEMO' ? 'Conta Treinamento' : 'Conta Real'}
@@ -399,11 +396,10 @@ export const HioveBrokerBackground: React.FC<HioveBrokerBackgroundProps> = ({
             <div className="flex items-center gap-1 bg-[#101626] p-1 rounded-xl border border-[#1e263d]">
               <button
                 onClick={() => setBgMode('TRADINGVIEW')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-mono font-bold transition-all cursor-pointer ${
-                  bgMode === 'TRADINGVIEW'
+                className={`px-3 py-1.5 rounded-lg text-xs font-mono font-bold transition-all cursor-pointer ${bgMode === 'TRADINGVIEW'
                     ? 'bg-gradient-to-r from-cyan-600 to-blue-600 text-white shadow-sm'
                     : 'text-neutral-400 hover:text-white hover:bg-[#172033]'
-                }`}
+                  }`}
               >
                 📊 Gráfico
               </button>
@@ -443,11 +439,10 @@ export const HioveBrokerBackground: React.FC<HioveBrokerBackgroundProps> = ({
           {onToggleSound && (
             <button
               onClick={onToggleSound}
-              className={`px-2.5 py-1.5 rounded-lg text-[11px] font-mono transition-colors cursor-pointer flex items-center gap-1 border ${
-                soundEnabled
+              className={`px-2.5 py-1.5 rounded-lg text-[11px] font-mono transition-colors cursor-pointer flex items-center gap-1 border ${soundEnabled
                   ? 'bg-cyan-950/60 text-cyan-300 border-cyan-500/40 hover:bg-cyan-900/60'
                   : 'bg-neutral-900 text-neutral-400 border-neutral-700 hover:text-white'
-              }`}
+                }`}
               title={soundEnabled ? 'Silenciar Alertas' : 'Ativar Alertas'}
             >
               {soundEnabled ? <Volume2 className="w-3 h-3 text-cyan-400" /> : <VolumeX className="w-3 h-3 text-neutral-500" />}
@@ -531,135 +526,132 @@ export const HioveBrokerBackground: React.FC<HioveBrokerBackgroundProps> = ({
             /* Live SVG Candlestick Chart */
             <div className="flex-1 relative w-full h-full">
               <svg
-              viewBox={`0 0 ${chartWidth} ${chartHeight}`}
-              className="w-full h-full block"
-              preserveAspectRatio="none"
-            >
-              {/* Background horizontal grid */}
-              {[0, 1, 2, 3, 4, 5].map((idx) => {
-                const y = paddingTop + (idx * (chartHeight - paddingTop - paddingBottom)) / 5;
-                const priceVal = yMax - (idx * yRange) / 5;
-                return (
-                  <g key={idx}>
-                    <line
-                      x1={paddingLeft}
-                      y1={y}
-                      x2={chartWidth - paddingRight}
-                      y2={y}
-                      stroke="#141c2e"
-                      strokeWidth="1"
-                    />
-                    <text
-                      x={chartWidth - paddingRight + 8}
-                      y={y + 3.5}
-                      fill="#4b5563"
-                      fontSize="10"
-                      fontFamily="JetBrains Mono, monospace"
-                    >
-                      {priceVal.toFixed(currentAsset.pipDecimals)}
-                    </text>
-                  </g>
-                );
-              })}
+                viewBox={`0 0 ${chartWidth} ${chartHeight}`}
+                className="w-full h-full block"
+                preserveAspectRatio="none"
+              >
+                {/* Background horizontal grid */}
+                {[0, 1, 2, 3, 4, 5].map((idx) => {
+                  const y = paddingTop + (idx * (chartHeight - paddingTop - paddingBottom)) / 5;
+                  const priceVal = yMax - (idx * yRange) / 5;
+                  return (
+                    <g key={idx}>
+                      <line
+                        x1={paddingLeft}
+                        y1={y}
+                        x2={chartWidth - paddingRight}
+                        y2={y}
+                        stroke="#141c2e"
+                        strokeWidth="1"
+                      />
+                      <text
+                        x={chartWidth - paddingRight + 8}
+                        y={y + 3.5}
+                        fill="#4b5563"
+                        fontSize="10"
+                        fontFamily="JetBrains Mono, monospace"
+                      >
+                        {priceVal.toFixed(currentAsset.pipDecimals)}
+                      </text>
+                    </g>
+                  );
+                })}
 
-              {/* Candles */}
-              {visibleCandles.map((c, i) => {
-                const xCenter = paddingLeft + i * candleSpacing + candleSpacing / 2;
-                const yOpen = getY(c.open);
-                const yClose = getY(c.close);
-                const yHigh = getY(c.high);
-                const yLow = getY(c.low);
-                const isBullish = c.close >= c.open;
-                const topBody = Math.min(yOpen, yClose);
-                const bodyHeight = Math.max(2, Math.abs(yClose - yOpen));
+                {/* Candles */}
+                {visibleCandles.map((c, i) => {
+                  const xCenter = paddingLeft + i * candleSpacing + candleSpacing / 2;
+                  const yOpen = getY(c.open);
+                  const yClose = getY(c.close);
+                  const yHigh = getY(c.high);
+                  const yLow = getY(c.low);
+                  const isBullish = c.close >= c.open;
+                  const topBody = Math.min(yOpen, yClose);
+                  const bodyHeight = Math.max(2, Math.abs(yClose - yOpen));
 
-                const color = isBullish ? '#10b981' : '#f43f5e';
+                  const color = isBullish ? '#10b981' : '#f43f5e';
 
-                return (
-                  <g key={c.time || i}>
-                    <line
-                      x1={xCenter}
-                      y1={yHigh}
-                      x2={xCenter}
-                      y2={yLow}
-                      stroke={color}
-                      strokeWidth="1.2"
-                    />
-                    <rect
-                      x={xCenter - candleBodyWidth / 2}
-                      y={topBody}
-                      width={candleBodyWidth}
-                      height={bodyHeight}
-                      fill={color}
-                      rx="1"
-                    />
-                  </g>
-                );
-              })}
+                  return (
+                    <g key={c.time || i}>
+                      <line
+                        x1={xCenter}
+                        y1={yHigh}
+                        x2={xCenter}
+                        y2={yLow}
+                        stroke={color}
+                        strokeWidth="1.2"
+                      />
+                      <rect
+                        x={xCenter - candleBodyWidth / 2}
+                        y={topBody}
+                        width={candleBodyWidth}
+                        height={bodyHeight}
+                        fill={color}
+                        rx="1"
+                      />
+                    </g>
+                  );
+                })}
 
-              {/* Live Ticker Line with Hiove style */}
-              <line
-                x1={paddingLeft}
-                y1={currentY}
-                x2={chartWidth - paddingRight}
-                y2={currentY}
-                stroke="#00e5ff"
-                strokeWidth="1.2"
-                strokeDasharray="3 3"
-              />
-              <g>
-                <rect
-                  x={chartWidth - paddingRight + 2}
-                  y={currentY - 10}
-                  width={75}
-                  height={20}
-                  fill="#00e5ff"
-                  rx="4"
+                {/* Live Ticker Line with Hiove style */}
+                <line
+                  x1={paddingLeft}
+                  y1={currentY}
+                  x2={chartWidth - paddingRight}
+                  y2={currentY}
+                  stroke="#00e5ff"
+                  strokeWidth="1.2"
+                  strokeDasharray="3 3"
                 />
-                <text
-                  x={chartWidth - paddingRight + 39}
-                  y={currentY + 4}
-                  fill="#030712"
-                  fontSize="11"
-                  fontWeight="bold"
-                  textAnchor="middle"
-                  fontFamily="JetBrains Mono, monospace"
-                >
-                  {currentPrice.toFixed(currentAsset.pipDecimals)}
-                </text>
-              </g>
-            </svg>
+                <g>
+                  <rect
+                    x={chartWidth - paddingRight + 2}
+                    y={currentY - 10}
+                    width={75}
+                    height={20}
+                    fill="#00e5ff"
+                    rx="4"
+                  />
+                  <text
+                    x={chartWidth - paddingRight + 39}
+                    y={currentY + 4}
+                    fill="#030712"
+                    fontSize="11"
+                    fontWeight="bold"
+                    textAnchor="middle"
+                    fontFamily="JetBrains Mono, monospace"
+                  >
+                    {currentPrice.toFixed(currentAsset.pipDecimals)}
+                  </text>
+                </g>
+              </svg>
 
-            {/* Bottom-left chart controls */}
-            <div className="absolute bottom-4 left-4 flex items-center gap-1.5 p-1 bg-[#0d1322]/90 border border-[#1e263d] rounded-xl backdrop-blur-md z-10 text-xs font-mono">
-              <button
-                onClick={() => onSelectTimeframe('M1')}
-                className={`px-2.5 py-1 rounded-lg font-bold transition-colors ${
-                  timeframe === 'M1' ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/40' : 'text-neutral-400 hover:text-white'
-                }`}
-              >
-                1M
-              </button>
-              <button
-                onClick={() => onSelectTimeframe('M2')}
-                className={`px-2.5 py-1 rounded-lg font-bold transition-colors ${
-                  timeframe === 'M2' ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/40' : 'text-neutral-400 hover:text-white'
-                }`}
-              >
-                2M
-              </button>
-              <button
-                onClick={() => onSelectTimeframe('M5')}
-                className={`px-2.5 py-1 rounded-lg font-bold transition-colors ${
-                  timeframe === 'M5' ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/40' : 'text-neutral-400 hover:text-white'
-                }`}
-              >
-                5M
-              </button>
+              {/* Bottom-left chart controls */}
+              <div className="absolute bottom-4 left-4 flex items-center gap-1.5 p-1 bg-[#0d1322]/90 border border-[#1e263d] rounded-xl backdrop-blur-md z-10 text-xs font-mono">
+                <button
+                  onClick={() => onSelectTimeframe('M1')}
+                  className={`px-2.5 py-1 rounded-lg font-bold transition-colors ${timeframe === 'M1' ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/40' : 'text-neutral-400 hover:text-white'
+                    }`}
+                >
+                  1M
+                </button>
+                <button
+                  onClick={() => onSelectTimeframe('M2')}
+                  className={`px-2.5 py-1 rounded-lg font-bold transition-colors ${timeframe === 'M2' ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/40' : 'text-neutral-400 hover:text-white'
+                    }`}
+                >
+                  2M
+                </button>
+                <button
+                  onClick={() => onSelectTimeframe('M5')}
+                  className={`px-2.5 py-1 rounded-lg font-bold transition-colors ${timeframe === 'M5' ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/40' : 'text-neutral-400 hover:text-white'
+                    }`}
+                >
+                  5M
+                </button>
+              </div>
             </div>
-          </div>
-        )}
-      </div>
+          )}
+        </div>
 
         {/* Right Execution Sidebar (Hiove Trading Panel) */}
         <div className="w-64 md:w-72 bg-[#0c111d] border-l border-[#1a2337] flex flex-col justify-between p-4 z-10 shrink-0">
@@ -682,31 +674,28 @@ export const HioveBrokerBackground: React.FC<HioveBrokerBackgroundProps> = ({
               <div className="grid grid-cols-3 gap-1.5">
                 <button
                   onClick={() => onSelectExpiration('1m')}
-                  className={`py-2 text-xs font-mono font-bold rounded-xl border transition-all cursor-pointer ${
-                    expiration === '1m'
+                  className={`py-2 text-xs font-mono font-bold rounded-xl border transition-all cursor-pointer ${expiration === '1m'
                       ? 'bg-cyan-500/20 text-cyan-300 border-cyan-500/50'
                       : 'bg-[#121827] text-neutral-400 border-[#1e263d] hover:text-white'
-                  }`}
+                    }`}
                 >
                   01:00 MIN
                 </button>
                 <button
                   onClick={() => onSelectExpiration('2m')}
-                  className={`py-2 text-xs font-mono font-bold rounded-xl border transition-all cursor-pointer ${
-                    expiration === '2m'
+                  className={`py-2 text-xs font-mono font-bold rounded-xl border transition-all cursor-pointer ${expiration === '2m'
                       ? 'bg-cyan-500/20 text-cyan-300 border-cyan-500/50'
                       : 'bg-[#121827] text-neutral-400 border-[#1e263d] hover:text-white'
-                  }`}
+                    }`}
                 >
                   02:00 MIN
                 </button>
                 <button
                   onClick={() => onSelectExpiration('5m')}
-                  className={`py-2 text-xs font-mono font-bold rounded-xl border transition-all cursor-pointer ${
-                    expiration === '5m'
+                  className={`py-2 text-xs font-mono font-bold rounded-xl border transition-all cursor-pointer ${expiration === '5m'
                       ? 'bg-cyan-500/20 text-cyan-300 border-cyan-500/50'
                       : 'bg-[#121827] text-neutral-400 border-[#1e263d] hover:text-white'
-                  }`}
+                    }`}
                 >
                   05:00 MIN
                 </button>
