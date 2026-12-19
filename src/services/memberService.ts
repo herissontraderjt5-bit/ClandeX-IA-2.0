@@ -11,6 +11,10 @@ function normalizeEmail(email: string): string {
   return (email || '').toLowerCase().trim();
 }
 
+function getMemberRowId(email: string): string {
+  return `member_${normalizeEmail(email)}`;
+}
+
 /**
  * Lê membros salvos no localStorage como backup local
  */
@@ -36,6 +40,106 @@ function saveLocalMembers(map: Record<string, MemberRecord>) {
 }
 
 /**
+ * Salva um único membro na sua linha individual no Supabase (100% atômico, sem race condition)
+ */
+async function upsertSingleMemberRow(record: MemberRecord): Promise<void> {
+  const sb = getSupabase();
+  if (!sb) return;
+  try {
+    await sb.from('app_settings').upsert(
+      {
+        id: getMemberRowId(record.email),
+        weights: record,
+        thresholds: { lastUpdated: Date.now(), status: record.status },
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: 'id' }
+    );
+  } catch (err) {
+    console.warn('[MemberService] Falha ao salvar linha individual do membro:', err);
+  }
+}
+
+/**
+ * Lê a linha individual autoritativa de um membro no Supabase
+ */
+async function fetchSingleMemberRow(email: string): Promise<MemberRecord | null> {
+  const sb = getSupabase();
+  if (!sb) return null;
+  try {
+    const { data, error } = await sb
+      .from('app_settings')
+      .select('*')
+      .eq('id', getMemberRowId(email))
+      .maybeSingle();
+
+    if (!error && data && data.weights && typeof data.weights === 'object' && (data.weights as any).email) {
+      return data.weights as MemberRecord;
+    }
+  } catch { }
+  return null;
+}
+
+/**
+ * Lê members_registry com flag de sucesso para NUNCA sobrescrever a nuvem com objeto vazio em erro de rede
+ */
+async function fetchCloudRegistrySafe(): Promise<{ ok: boolean; weights: Record<string, MemberRecord> }> {
+  const sb = getSupabase();
+  if (!sb) return { ok: false, weights: {} };
+  try {
+    const { data, error } = await sb
+      .from('app_settings')
+      .select('*')
+      .eq('id', 'members_registry')
+      .maybeSingle();
+
+    if (error) {
+      return { ok: false, weights: {} };
+    }
+    if (data && data.weights && typeof data.weights === 'object') {
+      return { ok: true, weights: { ...(data.weights as Record<string, MemberRecord>) } };
+    }
+    // Linha ainda não existe na tabela
+    return { ok: true, weights: {} };
+  } catch {
+    return { ok: false, weights: {} };
+  }
+}
+
+/**
+ * Atualiza um único usuário dentro de members_registry SOMENTE se a leitura da nuvem teve sucesso
+ */
+async function syncUserIntoCloudRegistry(email: string, record: MemberRecord | null): Promise<void> {
+  const sb = getSupabase();
+  if (!sb) return;
+  const { ok, weights } = await fetchCloudRegistrySafe();
+  if (!ok) return; // Proteção crítica: nunca sobrescreve se a leitura falhou!
+
+  if (record) {
+    weights[email] = record;
+  } else {
+    delete weights[email];
+  }
+
+  try {
+    await sb.from('app_settings').upsert(
+      {
+        id: 'members_registry',
+        weights,
+        thresholds: {
+          totalUsers: Object.keys(weights).length,
+          lastUpdated: Date.now(),
+        },
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: 'id' }
+    );
+  } catch (err) {
+    console.warn('[MemberService] Falha ao atualizar members_registry:', err);
+  }
+}
+
+/**
  * Verifica se o acesso de um membro expirou
  */
 export function isMemberExpired(member: { expiresAt?: number; status?: string }): boolean {
@@ -46,8 +150,6 @@ export function isMemberExpired(member: { expiresAt?: number; status?: string })
 
 /**
  * Registra IMEDIATAMENTE qualquer tentativa de login no Supabase e no cache local
- * Garante que todo usuário que digite seu e-mail apareça no Painel ADM instantaneamente,
- * mesmo antes de ter feito depósito ou antes da liberação de dias pelo administrador.
  */
 export async function recordUserLoginAttempt(
   emailInput: string,
@@ -59,31 +161,13 @@ export async function recordUserLoginAttempt(
   const now = Date.now();
   const isAdmin = email === ADMIN_MASTER_EMAIL;
 
-  let localRegistry: Record<string, MemberRecord> = getLocalMembers();
-  let cloudWeights: Record<string, MemberRecord> = {};
-  const sb = getSupabase();
+  const localRegistry = getLocalMembers();
+  const singleRow = await fetchSingleMemberRow(email);
+  const { ok: cloudOk, weights: cloudWeights } = await fetchCloudRegistrySafe();
 
-  if (sb) {
-    try {
-      const { data } = await sb
-        .from('app_settings')
-        .select('*')
-        .eq('id', 'members_registry')
-        .maybeSingle();
+  const existing = singleRow || (cloudOk ? cloudWeights[email] : undefined) || localRegistry[email];
 
-      if (data && data.weights && typeof data.weights === 'object') {
-        cloudWeights = data.weights as Record<string, MemberRecord>;
-      }
-    } catch (e) {
-      console.warn('[MemberService] Aviso ao ler registro no login attempt:', e);
-    }
-  }
-
-  // Nuvem tem precedência absoluta sobre o localStorage
-  const registry: Record<string, MemberRecord> = { ...localRegistry, ...cloudWeights };
-  const existing = registry[email];
-
-  // IMPORTANTE: Nunca rebaixar um usuário já liberado pelo administrador no painel
+  // Nunca rebaixar um usuário já liberado pelo administrador no painel
   const alreadyHasAccess = Boolean(existing?.hasAccess);
   const alreadyActive = existing?.status === 'ACTIVE';
 
@@ -118,28 +202,15 @@ export async function recordUserLoginAttempt(
     notes: existing?.notes || (hasAccess ? 'Usuário ativo na plataforma' : 'Login realizado na tela inicial (Aguardando liberação de teste pelo adm)'),
   };
 
-  registry[email] = record;
-  saveLocalMembers(registry);
+  localRegistry[email] = record;
+  saveLocalMembers(localRegistry);
 
-  // Grava imediatamente na nuvem Supabase atualizando a lista na nuvem
-  if (sb) {
-    try {
-      cloudWeights[email] = record;
-      await sb.from('app_settings').upsert({
-        id: 'members_registry',
-        weights: cloudWeights,
-        thresholds: {
-          totalUsers: Object.keys(cloudWeights).length,
-          lastUpdated: now,
-        },
-        updated_at: new Date().toISOString(),
-      }, { onConflict: 'id' });
-    } catch (err) {
-      console.warn('[MemberService] Falha ao persistir login attempt no Supabase:', err);
-    }
+  // Salva na linha individual atômica e no registro consolidado (se leitura OK)
+  await upsertSingleMemberRow(record);
+  if (cloudOk) {
+    await syncUserIntoCloudRegistry(email, record);
   }
 
-  // Notifica o backend Node
   try {
     fetch('/api/admin/record-login', {
       method: 'POST',
@@ -167,30 +238,24 @@ export async function checkMemberAccessStatus(emailInput: string): Promise<{
     return { allowed: true, reason: 'ACTIVE' };
   }
 
-  let registry: Record<string, MemberRecord> = getLocalMembers();
-  const sb = getSupabase();
-  if (sb) {
-    try {
-      const { data } = await sb
-        .from('app_settings')
-        .select('*')
-        .eq('id', 'members_registry')
-        .maybeSingle();
+  // 1. Linha individual na nuvem é sempre a fonte mais recente e livre de colisão
+  const singleRow = await fetchSingleMemberRow(email);
+  let registry = getLocalMembers();
+  const { ok: cloudOk, weights: cloudWeights } = await fetchCloudRegistrySafe();
 
-      if (data && data.weights && typeof data.weights === 'object') {
-        // Nuvem é a autoridade máxima
-        registry = { ...registry, ...(data.weights as Record<string, MemberRecord>) };
-        saveLocalMembers(registry);
-      }
-    } catch { }
+  if (cloudOk) {
+    registry = { ...registry, ...cloudWeights };
   }
+  if (singleRow) {
+    registry[email] = singleRow;
+  }
+  saveLocalMembers(registry);
 
-  const member = registry[email];
+  const member = singleRow || registry[email];
   if (!member) {
     return { allowed: false, reason: 'NOT_FOUND', message: 'E-mail não encontrado.' };
   }
 
-  // Apenas se o administrador marcou como REVOKED explicitamente
   if (member.status === 'REVOKED') {
     return {
       allowed: false,
@@ -209,13 +274,11 @@ export async function checkMemberAccessStatus(emailInput: string): Promise<{
     };
   }
 
-  // Membro liberado pelo Admin no painel
   if (member.hasAccess && member.status === 'ACTIVE') {
     member.hasDeposit = true;
     return { allowed: true, member, reason: 'ACTIVE' };
   }
 
-  // Usuário pendente de liberação de teste
   return {
     allowed: false,
     member,
@@ -225,8 +288,8 @@ export async function checkMemberAccessStatus(emailInput: string): Promise<{
 }
 
 /**
- * Registra o usuário logado e atualiza seu heartbeat (presença ativa na ferramenta)
- * Executado periodicamente enquanto o usuário estiver conectado
+ * Atualiza APENAS a presença online (heartbeat) deste usuário na sua linha individual,
+ * sem nunca sobrescrever dias, expiração ou status definidos pelo Administrador!
  */
 export async function recordUserHeartbeat(session: UserSession): Promise<void> {
   const email = normalizeEmail(session.email);
@@ -235,40 +298,33 @@ export async function recordUserHeartbeat(session: UserSession): Promise<void> {
   const now = Date.now();
   const isAdmin = email === ADMIN_MASTER_EMAIL || session.isAdmin === true;
 
-  const sb = getSupabase();
-  let cloudWeights: Record<string, MemberRecord> = {};
-
-  if (sb) {
-    try {
-      const { data } = await sb
-        .from('app_settings')
-        .select('*')
-        .eq('id', 'members_registry')
-        .maybeSingle();
-
-      if (data && data.weights && typeof data.weights === 'object') {
-        cloudWeights = data.weights as Record<string, MemberRecord>;
-      }
-    } catch (e) {
-      console.warn('[MemberService] Aviso ao ler registro do Supabase:', e);
-    }
-  }
-
+  // Lê estado autoritativo da nuvem antes de atualizar presença
+  const singleRow = await fetchSingleMemberRow(email);
+  const { ok: cloudOk, weights: cloudWeights } = await fetchCloudRegistrySafe();
   const localRegistry = getLocalMembers();
-  const existing = cloudWeights[email] || localRegistry[email];
+
+  const existing = singleRow || (cloudOk ? cloudWeights[email] : undefined) || localRegistry[email];
+
+  // Preserva integralmente os dados administrativos se já existirem
   const accessDays = existing?.accessDays ?? (isAdmin ? 9999 : (session.accessDays ?? 30));
   const accessHours = existing?.accessHours ?? session.accessHours;
   const expiresAt = existing?.expiresAt ?? (isAdmin ? now + 9999 * 86400 * 1000 : (session.expiresAt || (now + accessDays * 86400 * 1000)));
 
-  const isExpired = !isAdmin && Date.now() > expiresAt;
-  const status = isExpired ? 'EXPIRED' : (existing?.status === 'REVOKED' ? 'REVOKED' : (existing?.status || session.status || 'ACTIVE'));
+  const isExpired = !isAdmin && expiresAt > 0 && Date.now() > expiresAt;
+  const status = isAdmin
+    ? 'ACTIVE'
+    : (isExpired
+      ? 'EXPIRED'
+      : (existing?.status === 'REVOKED'
+        ? 'REVOKED'
+        : (existing?.status || session.status || 'ACTIVE')));
 
   const member: MemberRecord = {
     ...existing,
     email,
     name: session.name || existing?.name || email.split('@')[0],
-    hasAccess: !isExpired && status === 'ACTIVE',
-    hasDeposit: session.hasDeposit ?? existing?.hasDeposit ?? true,
+    hasAccess: isAdmin ? true : (!isExpired && status === 'ACTIVE'),
+    hasDeposit: isAdmin ? true : (existing?.hasDeposit ?? session.hasDeposit ?? true),
     isAdmin,
     status,
     source: existing?.source || session.source || 'HIOVE_API',
@@ -285,25 +341,14 @@ export async function recordUserHeartbeat(session: UserSession): Promise<void> {
   localRegistry[email] = member;
   saveLocalMembers(localRegistry);
 
-  // Atualiza APENAS este usuário na nuvem Supabase sem apagar o timestamp dos outros
-  if (sb) {
-    try {
-      cloudWeights[email] = member;
-      await sb.from('app_settings').upsert({
-        id: 'members_registry',
-        weights: cloudWeights,
-        thresholds: {
-          totalUsers: Object.keys(cloudWeights).length,
-          lastUpdated: now,
-        },
-        updated_at: new Date().toISOString(),
-      }, { onConflict: 'id' });
-    } catch (err) {
-      console.warn('[MemberService] Falha ao persistir heartbeat no Supabase:', err);
-    }
+  // Grava apenas na linha individual do usuário (zero colisão com outros usuários ou alterações do ADM!)
+  await upsertSingleMemberRow(member);
+
+  // Se ainda não existir no registro consolidado, adiciona com segurança
+  if (cloudOk && !cloudWeights[email]) {
+    await syncUserIntoCloudRegistry(email, member);
   }
 
-  // Notifica o backend local imediatamente sobre o heartbeat
   try {
     fetch('/api/user/heartbeat', {
       method: 'POST',
@@ -314,7 +359,7 @@ export async function recordUserHeartbeat(session: UserSession): Promise<void> {
 }
 
 /**
- * Busca a lista completa de membros registrados (Hiove + manuais + logins na nuvem)
+ * Busca a lista completa de membros registrados (unificando members_registry + linhas individuais member_*)
  */
 export async function fetchMembersRegistry(adminEmail?: string): Promise<{
   success: boolean;
@@ -324,23 +369,41 @@ export async function fetchMembersRegistry(adminEmail?: string): Promise<{
   pendingCount: number;
   onlineCount: number;
 }> {
-  let registry: Record<string, MemberRecord> = getLocalMembers();
-  const sb = getSupabase();
+  const localMap = getLocalMembers();
+  const registry: Record<string, MemberRecord> = { ...localMap };
 
+  const sb = getSupabase();
   if (sb) {
     try {
-      // 1. Tabela principal members_registry (nuvem é soberana)
-      const { data } = await sb
-        .from('app_settings')
-        .select('*')
-        .eq('id', 'members_registry')
-        .maybeSingle();
-
-      if (data && data.weights && typeof data.weights === 'object') {
-        registry = { ...registry, ...(data.weights as Record<string, MemberRecord>) };
+      // 1. Registro consolidado
+      const { ok, weights } = await fetchCloudRegistrySafe();
+      if (ok) {
+        for (const [k, v] of Object.entries(weights)) {
+          registry[normalizeEmail(k)] = v;
+        }
       }
 
-      // 2. Tabela secundária hiove_access_registry (recupera qualquer membro histórico)
+      // 2. Linhas individuais member_* (têm prioridade máxima por serem atômicas)
+      const { data: individualRows } = await sb
+        .from('app_settings')
+        .select('*')
+        .like('id', 'member_%');
+
+      if (Array.isArray(individualRows)) {
+        for (const row of individualRows) {
+          const rec = row?.weights as MemberRecord | undefined;
+          if (rec && rec.email) {
+            const norm = normalizeEmail(rec.email);
+            const prev = registry[norm];
+            // Prefere o registro com maior lastCheckedAt / atualização mais recente
+            if (!prev || (rec.lastCheckedAt || 0) >= (prev.lastCheckedAt || 0)) {
+              registry[norm] = rec;
+            }
+          }
+        }
+      }
+
+      // 3. Tabela secundária hiove_access_registry
       const { data: hioveData } = await sb
         .from('app_settings')
         .select('*')
@@ -350,70 +413,62 @@ export async function fetchMembersRegistry(adminEmail?: string): Promise<{
       if (hioveData && hioveData.weights) {
         const hWeights = hioveData.weights as any;
         if (Array.isArray(hWeights.membersList)) {
-          hWeights.membersList.forEach((hm: any) => {
-            const norm = normalizeEmail(hm.email);
-            if (norm && !registry[norm]) {
-              registry[norm] = {
-                email: norm,
-                name: hm.name || norm.split('@')[0],
-                hasAccess: Boolean(hm.hasAccess),
-                hasDeposit: true,
-                isAdmin: Boolean(hm.isAdmin),
+          for (const hm of hWeights.membersList) {
+            const e = normalizeEmail(hm.email);
+            if (e && !registry[e]) {
+              registry[e] = {
+                email: e,
+                name: hm.name || e.split('@')[0],
+                hasAccess: hm.access === true,
+                hasDeposit: hm.access === true,
+                isAdmin: e === ADMIN_MASTER_EMAIL,
                 status: hm.status || 'ACTIVE',
                 source: 'HIOVE_API',
                 firstValidatedAt: hm.validatedAt || Date.now(),
-                lastCheckedAt: Date.now(),
-                lastActiveAt: Date.now(),
-                isOnline: false,
+                lastCheckedAt: hm.validatedAt || Date.now(),
+                lastActiveAt: hm.lastActiveAt || hm.validatedAt || Date.now(),
                 accessDays: 30,
                 expiresAt: Date.now() + 30 * 86400 * 1000,
                 notes: 'Recuperado da base Hiove',
               };
             }
-          });
+          }
         }
       }
-
-      saveLocalMembers(registry);
     } catch (e) {
-      console.warn('[MemberService] Aviso ao sincronizar com Supabase:', e);
+      console.warn('[MemberService] Falha ao consultar membros no Supabase:', e);
     }
   }
 
-  // Tenta também consultar a API do servidor se estiver disponível
+  // Fallback para backend local
   try {
-    const res = await fetch(`/api/admin/members?adminEmail=${encodeURIComponent(adminEmail || ADMIN_MASTER_EMAIL)}`);
-    const data = await res.json();
-    if (data.success && Array.isArray(data.members)) {
-      data.members.forEach((m: MemberRecord) => {
-        if (m.email) {
+    const res = await fetch('/api/admin/members', {
+      headers: {
+        'x-admin-email': adminEmail || ADMIN_MASTER_EMAIL,
+      },
+    });
+    if (res.ok) {
+      const data = await res.json();
+      if (data && Array.isArray(data.members)) {
+        for (const m of data.members as MemberRecord[]) {
           const norm = normalizeEmail(m.email);
-          const prev = registry[norm];
-          const bestLastActive = Math.max(prev?.lastActiveAt || 0, m.lastActiveAt || 0);
-          const bestLastChecked = Math.max(prev?.lastCheckedAt || 0, m.lastCheckedAt || 0);
-          registry[norm] = {
-            ...prev,
-            ...m,
-            email: norm,
-            lastActiveAt: bestLastActive > 0 ? bestLastActive : undefined,
-            lastCheckedAt: bestLastChecked > 0 ? bestLastChecked : Date.now(),
-          };
+          if (!registry[norm]) {
+            registry[norm] = m;
+          }
         }
-      });
-      saveLocalMembers(registry);
+      }
     }
   } catch { }
 
-  // Garante que o Admin Master sempre exista
   if (!registry[ADMIN_MASTER_EMAIL]) {
     registry[ADMIN_MASTER_EMAIL] = {
       email: ADMIN_MASTER_EMAIL,
-      name: 'Herisson (Master Admin)',
+      name: 'Herisson Trader (ADM)',
       hasAccess: true,
       hasDeposit: true,
       isAdmin: true,
       status: 'ACTIVE',
-      source: 'ADMIN_MANUAL',
+      source: 'ADMIN_BYPASS',
       firstValidatedAt: Date.now(),
       lastCheckedAt: Date.now(),
       lastActiveAt: Date.now(),
@@ -424,39 +479,35 @@ export async function fetchMembersRegistry(adminEmail?: string): Promise<{
     };
   }
 
-  const now = Date.now();
-  // Janela online expandida para 8 minutos para não derrubar usuários em oscilações
-  const membersList: MemberRecord[] = Object.values(registry).map((m) => {
-    const isOnline = m.lastActiveAt ? (now - m.lastActiveAt < 8 * 60 * 1000) : false;
-    const isExpired = !m.isAdmin && m.expiresAt ? (now > m.expiresAt) : false;
-    const status = isExpired ? 'EXPIRED' : (m.status || 'ACTIVE');
+  saveLocalMembers(registry);
 
+  const now = Date.now();
+  const ONLINE_THRESHOLD_MS = 3 * 60 * 1000;
+
+  const list = Object.values(registry).map((m) => {
+    const expired = m.email !== ADMIN_MASTER_EMAIL && isMemberExpired(m);
+    const isOnline = m.lastActiveAt ? (now - m.lastActiveAt) <= ONLINE_THRESHOLD_MS : false;
     return {
       ...m,
       isOnline,
-      status,
-      hasAccess: !isExpired && status === 'ACTIVE',
+      status: expired && m.status !== 'REVOKED' ? ('EXPIRED' as const) : m.status,
+      hasAccess: expired ? false : m.hasAccess,
     };
   });
 
-  // Ordena: Master Admin primeiro, depois online, depois mais recentes
-  membersList.sort((a, b) => {
-    if (a.isAdmin && !b.isAdmin) return -1;
-    if (!a.isAdmin && b.isAdmin) return 1;
-    if (a.isOnline && !b.isOnline) return -1;
-    if (!a.isOnline && b.isOnline) return 1;
+  list.sort((a, b) => {
+    if (a.isOnline !== b.isOnline) return a.isOnline ? -1 : 1;
     return (b.lastActiveAt || b.lastCheckedAt || 0) - (a.lastActiveAt || a.lastCheckedAt || 0);
   });
 
-  const total = membersList.length;
-  const activeCount = membersList.filter((m) => m.status === 'ACTIVE').length;
-  const pendingCount = membersList.filter((m) => m.status === 'PENDING_DEPOSIT' || m.status === 'EXPIRED').length;
-  const onlineCount = membersList.filter((m) => m.isOnline).length;
+  const activeCount = list.filter((m) => m.status === 'ACTIVE' && m.hasAccess).length;
+  const pendingCount = list.filter((m) => m.status === 'PENDING_DEPOSIT' || m.status === 'EXPIRED' || m.status === 'REVOKED').length;
+  const onlineCount = list.filter((m) => m.isOnline).length;
 
   return {
     success: true,
-    members: membersList,
-    total,
+    members: list,
+    total: list.length,
     activeCount,
     pendingCount,
     onlineCount,
@@ -464,7 +515,7 @@ export async function fetchMembersRegistry(adminEmail?: string): Promise<{
 }
 
 /**
- * Atualiza as HORAS de acesso de um aluno/cliente (ex: 1h, 2h, 4h, 12h, 24h, 48h ou personalizadas)
+ * Atualiza as horas de teste de um cliente (ex: 1h, 2h, 4h, 12h ou qualquer quantidade customizada)
  */
 export async function updateMemberAccessHours(
   adminEmail: string,
@@ -478,24 +529,11 @@ export async function updateMemberAccessHours(
   }
 
   const now = Date.now();
-  let registry = getLocalMembers();
-  const sb = getSupabase();
+  const singleRow = await fetchSingleMemberRow(email);
+  const { ok: cloudOk, weights: cloudWeights } = await fetchCloudRegistrySafe();
+  const localRegistry = getLocalMembers();
+  const existing = singleRow || (cloudOk ? cloudWeights[email] : undefined) || localRegistry[email];
 
-  if (sb) {
-    try {
-      const { data } = await sb
-        .from('app_settings')
-        .select('*')
-        .eq('id', 'members_registry')
-        .maybeSingle();
-
-      if (data && data.weights && typeof data.weights === 'object') {
-        registry = { ...registry, ...(data.weights as Record<string, MemberRecord>) };
-      }
-    } catch { }
-  }
-
-  const existing = registry[email];
   const accessHours = Math.max(1, hours);
   const expiresAt = now + accessHours * 3600 * 1000;
   const accessDays = Math.max(1, Math.ceil(accessHours / 24));
@@ -517,24 +555,11 @@ export async function updateMemberAccessHours(
     notes: notes || `Teste liberado por ${accessHours}h pelo administrador Herisson em ${new Date().toLocaleTimeString('pt-BR')}`,
   };
 
-  registry[email] = updated;
-  saveLocalMembers(registry);
+  localRegistry[email] = updated;
+  saveLocalMembers(localRegistry);
 
-  if (sb) {
-    try {
-      await sb.from('app_settings').upsert({
-        id: 'members_registry',
-        weights: registry,
-        thresholds: {
-          totalUsers: Object.keys(registry).length,
-          lastUpdated: now,
-        },
-        updated_at: new Date().toISOString(),
-      }, { onConflict: 'id' });
-    } catch (e) {
-      console.warn('[MemberService] Falha ao persistir horas de acesso no Supabase:', e);
-    }
-  }
+  await upsertSingleMemberRow(updated);
+  await syncUserIntoCloudRegistry(email, updated);
 
   try {
     await fetch('/api/admin/update-days', {
@@ -561,24 +586,11 @@ export async function updateMemberAccessDays(
   }
 
   const now = Date.now();
-  let registry = getLocalMembers();
-  const sb = getSupabase();
+  const singleRow = await fetchSingleMemberRow(email);
+  const { ok: cloudOk, weights: cloudWeights } = await fetchCloudRegistrySafe();
+  const localRegistry = getLocalMembers();
+  const existing = singleRow || (cloudOk ? cloudWeights[email] : undefined) || localRegistry[email];
 
-  if (sb) {
-    try {
-      const { data } = await sb
-        .from('app_settings')
-        .select('*')
-        .eq('id', 'members_registry')
-        .maybeSingle();
-
-      if (data && data.weights && typeof data.weights === 'object') {
-        registry = { ...registry, ...(data.weights as Record<string, MemberRecord>) };
-      }
-    } catch { }
-  }
-
-  const existing = registry[email];
   const accessDays = Math.max(1, days);
   const expiresAt = accessDays >= 9999 ? now + 9999 * 86400 * 1000 : now + accessDays * 86400 * 1000;
   const accessHours = accessDays * 24;
@@ -587,7 +599,7 @@ export async function updateMemberAccessDays(
     email,
     name: existing?.name || email.split('@')[0],
     hasAccess: true,
-    hasDeposit: true, // Liberação manual pelo Admin dispensa exigência de depósito e link
+    hasDeposit: true,
     isAdmin: email === ADMIN_MASTER_EMAIL || existing?.isAdmin === true,
     status: 'ACTIVE',
     source: 'ADMIN_MANUAL',
@@ -602,27 +614,12 @@ export async function updateMemberAccessDays(
       : `Acesso renovado para ${accessDays >= 9999 ? 'Vitalício' : `${accessDays} dias`} em ${new Date().toLocaleDateString('pt-BR')}`,
   };
 
-  registry[email] = updated;
-  saveLocalMembers(registry);
+  localRegistry[email] = updated;
+  saveLocalMembers(localRegistry);
 
-  // Persiste no Supabase imediatamente
-  if (sb) {
-    try {
-      await sb.from('app_settings').upsert({
-        id: 'members_registry',
-        weights: registry,
-        thresholds: {
-          totalUsers: Object.keys(registry).length,
-          lastUpdated: now,
-        },
-        updated_at: new Date().toISOString(),
-      }, { onConflict: 'id' });
-    } catch (e) {
-      console.warn('[MemberService] Falha ao persistir dias de acesso no Supabase:', e);
-    }
-  }
+  await upsertSingleMemberRow(updated);
+  await syncUserIntoCloudRegistry(email, updated);
 
-  // Notifica também a API do servidor se estiver rodando
   try {
     await fetch('/api/admin/update-days', {
       method: 'POST',
@@ -635,37 +632,25 @@ export async function updateMemberAccessDays(
 }
 
 /**
- * Concede acesso manual para um novo cliente com quantidade de dias ou horas definida
+ * Libera acesso manual de um novo cliente pelo Painel ADM (por horas ou dias)
  */
 export async function grantMemberManual(
   adminEmail: string,
   targetEmail: string,
-  amount: number = 1,
-  unit: 'days' | 'hours' = 'hours',
+  amount: number,
+  unit: 'hours' | 'days' = 'days',
   notes?: string
 ): Promise<{ success: boolean; member?: MemberRecord; error?: string }> {
   const email = normalizeEmail(targetEmail);
   if (!email || !email.includes('@')) {
-    return { success: false, error: 'E-mail inválido.' };
+    return { success: false, error: 'Informe um e-mail válido.' };
   }
 
   const now = Date.now();
-  let registry = getLocalMembers();
-  const sb = getSupabase();
-
-  if (sb) {
-    try {
-      const { data } = await sb
-        .from('app_settings')
-        .select('*')
-        .eq('id', 'members_registry')
-        .maybeSingle();
-
-      if (data && data.weights && typeof data.weights === 'object') {
-        registry = { ...registry, ...(data.weights as Record<string, MemberRecord>) };
-      }
-    } catch { }
-  }
+  const singleRow = await fetchSingleMemberRow(email);
+  const { ok: cloudOk, weights: cloudWeights } = await fetchCloudRegistrySafe();
+  const localRegistry = getLocalMembers();
+  const existing = singleRow || (cloudOk ? cloudWeights[email] : undefined) || localRegistry[email];
 
   const isHours = unit === 'hours';
   const accessHours = isHours ? Math.max(1, amount) : amount * 24;
@@ -682,15 +667,15 @@ export async function grantMemberManual(
 
   const record: MemberRecord = {
     email,
-    name: email.split('@')[0],
+    name: existing?.name || email.split('@')[0],
     hasAccess: true,
     hasDeposit: true,
     isAdmin: email === ADMIN_MASTER_EMAIL,
     status: 'ACTIVE',
     source: 'ADMIN_MANUAL',
-    firstValidatedAt: now,
+    firstValidatedAt: existing?.firstValidatedAt || now,
     lastCheckedAt: now,
-    lastActiveAt: now,
+    lastActiveAt: existing?.lastActiveAt || now,
     accessDays,
     accessHours,
     expiresAt,
@@ -701,24 +686,11 @@ export async function grantMemberManual(
         : `Acesso liberado por ${accessDays} dias por Herisson`),
   };
 
-  registry[email] = record;
-  saveLocalMembers(registry);
+  localRegistry[email] = record;
+  saveLocalMembers(localRegistry);
 
-  if (sb) {
-    try {
-      await sb.from('app_settings').upsert({
-        id: 'members_registry',
-        weights: registry,
-        thresholds: {
-          totalUsers: Object.keys(registry).length,
-          lastUpdated: now,
-        },
-        updated_at: new Date().toISOString(),
-      }, { onConflict: 'id' });
-    } catch (e) {
-      console.warn('[MemberService] Falha ao persistir no Supabase:', e);
-    }
-  }
+  await upsertSingleMemberRow(record);
+  await syncUserIntoCloudRegistry(email, record);
 
   try {
     await fetch('/api/admin/manual-grant', {
@@ -744,53 +716,37 @@ export async function revokeMember(
     return { success: false, error: 'Não é possível revogar o Administrador Master.' };
   }
 
-  let registry = getLocalMembers();
-  const sb = getSupabase();
+  const singleRow = await fetchSingleMemberRow(email);
+  const { ok: cloudOk, weights: cloudWeights } = await fetchCloudRegistrySafe();
+  const localRegistry = getLocalMembers();
+  const existing = singleRow || (cloudOk ? cloudWeights[email] : undefined) || localRegistry[email];
 
-  if (sb) {
+  if (existing) {
+    const revoked: MemberRecord = {
+      ...existing,
+      hasAccess: false,
+      status: 'REVOKED',
+      lastCheckedAt: Date.now(),
+      notes: notes || 'Acesso revogado pelo Administrador',
+    };
+    localRegistry[email] = revoked;
+    saveLocalMembers(localRegistry);
+
+    await upsertSingleMemberRow(revoked);
+    await syncUserIntoCloudRegistry(email, revoked);
+
     try {
-      const { data } = await sb
-        .from('app_settings')
-        .select('*')
-        .eq('id', 'members_registry')
-        .maybeSingle();
-
-      if (data && data.weights && typeof data.weights === 'object') {
-        registry = { ...(data.weights as Record<string, MemberRecord>), ...registry };
-      }
+      await fetch('/api/admin/revoke', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-admin-email': adminEmail },
+        body: JSON.stringify({ adminEmail, email, notes }),
+      });
     } catch { }
+
+    return { success: true, member: revoked };
   }
 
-  if (registry[email]) {
-    registry[email].hasAccess = false;
-    registry[email].status = 'REVOKED';
-    registry[email].notes = notes || 'Acesso revogado pelo Administrador';
-    saveLocalMembers(registry);
-
-    if (sb) {
-      try {
-        await sb.from('app_settings').upsert({
-          id: 'members_registry',
-          weights: registry,
-          thresholds: {
-            totalUsers: Object.keys(registry).length,
-            lastUpdated: Date.now(),
-          },
-          updated_at: new Date().toISOString(),
-        }, { onConflict: 'id' });
-      } catch { }
-    }
-  }
-
-  try {
-    await fetch('/api/admin/revoke', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-admin-email': adminEmail },
-      body: JSON.stringify({ adminEmail, email, notes }),
-    });
-  } catch { }
-
-  return { success: true, member: registry[email] };
+  return { success: true };
 }
 
 /**
@@ -805,39 +761,17 @@ export async function deleteMember(
     return { success: false, error: 'Não é possível excluir o Administrador Master.' };
   }
 
-  let registry = getLocalMembers();
+  const localRegistry = getLocalMembers();
+  delete localRegistry[email];
+  saveLocalMembers(localRegistry);
+
   const sb = getSupabase();
-
   if (sb) {
     try {
-      const { data } = await sb
-        .from('app_settings')
-        .select('*')
-        .eq('id', 'members_registry')
-        .maybeSingle();
-
-      if (data && data.weights && typeof data.weights === 'object') {
-        registry = { ...(data.weights as Record<string, MemberRecord>), ...registry };
-      }
+      await sb.from('app_settings').delete().eq('id', getMemberRowId(email));
     } catch { }
   }
-
-  delete registry[email];
-  saveLocalMembers(registry);
-
-  if (sb) {
-    try {
-      await sb.from('app_settings').upsert({
-        id: 'members_registry',
-        weights: registry,
-        thresholds: {
-          totalUsers: Object.keys(registry).length,
-          lastUpdated: Date.now(),
-        },
-        updated_at: new Date().toISOString(),
-      }, { onConflict: 'id' });
-    } catch { }
-  }
+  await syncUserIntoCloudRegistry(email, null);
 
   try {
     await fetch('/api/admin/delete', {

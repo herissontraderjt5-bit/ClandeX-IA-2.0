@@ -164,45 +164,51 @@ export default function App() {
   useEffect(() => {
     if (!userSession?.email) return;
 
-    if (!isAdmin && isMemberExpired(userSession)) {
-      const expiredSession: UserSession = {
-        ...userSession,
-        hasAccess: false,
-        status: 'EXPIRED',
-      };
-      setUserSession(expiredSession);
-      try {
-        localStorage.setItem('clandex_user_session', JSON.stringify(expiredSession));
-      } catch { }
-      return;
-    }
-
-    // Sincroniza periodicamente com o Supabase para detectar se o Administrador liberou manualmente o acesso (ex: teste 24h)
+    // Sincroniza periodicamente com o Supabase para manter dias/expiração/revogação sempre atualizados sem derrubar sessão válida
     const syncStatusWithAdmin = async () => {
       try {
         const statusCheck = await checkMemberAccessStatus(userSession.email);
         if (statusCheck.allowed && statusCheck.member && statusCheck.member.status === 'ACTIVE') {
           const mem = statusCheck.member;
-          const isManuallyGranted = mem.source === 'ADMIN_MANUAL' || mem.source === 'ADMIN_BYPASS';
           if (
             userSession.status !== 'ACTIVE' ||
             !userSession.hasAccess ||
             !userSession.hasDeposit ||
-            (isManuallyGranted && userSession.source !== mem.source)
+            userSession.expiresAt !== mem.expiresAt ||
+            userSession.accessDays !== mem.accessDays ||
+            userSession.source !== (mem.source || userSession.source)
           ) {
             const updatedSession: UserSession = {
               ...userSession,
               hasAccess: true,
               hasDeposit: true,
               status: 'ACTIVE',
-              isAdmin: mem.isAdmin ?? false,
-              source: mem.source || 'ADMIN_MANUAL',
-              accessDays: mem.accessDays || userSession.accessDays || 1,
-              expiresAt: mem.expiresAt || userSession.expiresAt,
+              isAdmin: mem.isAdmin ?? userSession.isAdmin ?? false,
+              source: mem.source || userSession.source || 'ADMIN_MANUAL',
+              accessDays: mem.accessDays ?? userSession.accessDays ?? 1,
+              accessHours: mem.accessHours ?? userSession.accessHours,
+              expiresAt: mem.expiresAt ?? userSession.expiresAt,
             };
             setUserSession(updatedSession);
             try {
               localStorage.setItem('clandex_user_session', JSON.stringify(updatedSession));
+            } catch { }
+          }
+          return;
+        }
+
+        // Só marca expirada/revogada se o banco confirmou explicitamente EXPIRED ou REVOKED (e nunca para o Admin)
+        if (!isAdmin && (statusCheck.reason === 'EXPIRED' || statusCheck.reason === 'REVOKED')) {
+          const nextStatus = statusCheck.reason === 'REVOKED' ? 'REVOKED' : 'EXPIRED';
+          if (userSession.status !== nextStatus || userSession.hasAccess) {
+            const blockedSession: UserSession = {
+              ...userSession,
+              hasAccess: false,
+              status: nextStatus,
+            };
+            setUserSession(blockedSession);
+            try {
+              localStorage.setItem('clandex_user_session', JSON.stringify(blockedSession));
             } catch { }
           }
         }
@@ -214,20 +220,8 @@ export default function App() {
 
     // Heartbeat contínuo a cada 15 segundos para atualizar a presença no Painel ADM
     const interval = setInterval(() => {
-      if (!isAdmin && isMemberExpired(userSession)) {
-        const expSession: UserSession = {
-          ...userSession,
-          hasAccess: false,
-          status: 'EXPIRED',
-        };
-        setUserSession(expSession);
-        try {
-          localStorage.setItem('clandex_user_session', JSON.stringify(expSession));
-        } catch { }
-      } else {
-        syncStatusWithAdmin();
-        recordUserHeartbeat(userSession).catch(() => { });
-      }
+      syncStatusWithAdmin();
+      recordUserHeartbeat(userSession).catch(() => { });
     }, 15000);
 
     const handleVisibilityChange = () => {
