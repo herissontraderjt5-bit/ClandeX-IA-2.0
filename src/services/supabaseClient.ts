@@ -2,9 +2,9 @@ import { createClient, SupabaseClient } from '@supabase/supabase-js';
 import { AppSettings, SignalRecord, WebhookLog } from '../types/trading';
 import { formatBrasiliaTime } from '../utils/timeFormat';
 
-export const DEFAULT_SUPABASE_URL = 'https://wfuqvpaywzhgervrophd.supabase.co';
+export const DEFAULT_SUPABASE_URL = 'https://qxojtaqselrgitdmmora.supabase.co';
 export const DEFAULT_SUPABASE_ANON_KEY =
-  'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6IndmdXF2cGF5d3poZ2VydnJvcGhkIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTc2Njk1MTEsImV4cCI6MjExMzI0NTUxMX0.Y-wNyO7keq-W7WcGWPXZq5q8nuSt9uc9VKnYQN8ujw4';
+  'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InF4b2p0YXFzZWxyZ2l0ZG1tb3JhIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTI4NDk2OTcsImV4cCI6MjEwODQyNTY5N30.uXue9bIJhkIbPqLXhqpIpf2W_rdKUT9v-sce4E310oo';
 
 export const getSupabaseConfig = () => {
   let envUrl = '';
@@ -16,15 +16,11 @@ export const getSupabaseConfig = () => {
     }
   } catch {}
 
-  const rawLocalKey = typeof window !== 'undefined' ? localStorage.getItem('clandex_supabase_anon_key') || '' : '';
-  const rawLocalUrl = typeof window !== 'undefined' ? localStorage.getItem('clandex_supabase_url') || '' : '';
+  const localKey = typeof window !== 'undefined' ? localStorage.getItem('clandex_supabase_anon_key') || '' : '';
+  const localUrl = typeof window !== 'undefined' ? localStorage.getItem('clandex_supabase_url') || '' : '';
 
-  const isOldUrl = (u: string) => /qxojtaqselrgitdmmora|xtvlcdwlwsczrbiezuvz/i.test(u);
-  const localUrl = isOldUrl(rawLocalUrl) ? '' : rawLocalUrl;
-  const localKey = isOldUrl(rawLocalUrl) ? '' : rawLocalKey;
-
-  const url = localUrl || (isOldUrl(envUrl) ? '' : envUrl) || DEFAULT_SUPABASE_URL;
-  const key = localKey || (isOldUrl(envUrl) ? '' : envKey) || DEFAULT_SUPABASE_ANON_KEY;
+  const url = localUrl || envUrl || DEFAULT_SUPABASE_URL;
+  const key = localKey || envKey || DEFAULT_SUPABASE_ANON_KEY;
 
   return { url, key };
 };
