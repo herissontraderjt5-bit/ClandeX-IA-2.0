@@ -96,10 +96,18 @@ export default function App() {
     disclaimer: 'Cotações de referência interbancária para a Hiove.',
   });
 
-  // Settings
+  // Settings isoladas por usuário logado
+  const getSettingsKey = useCallback((email?: string | null) => {
+    const clean = (email || '').trim().toLowerCase();
+    return clean ? `clandex_app_settings_${clean}` : 'clandex_app_settings';
+  }, []);
+
   const [settings, setSettings] = useState<AppSettings>(() => {
     try {
-      const saved = localStorage.getItem('clandex_app_settings');
+      const sessionRaw = localStorage.getItem('clandex_user_session');
+      const sessionEmail = sessionRaw ? (JSON.parse(sessionRaw)?.email || '').trim().toLowerCase() : '';
+      const key = sessionEmail ? `clandex_app_settings_${sessionEmail}` : 'clandex_app_settings';
+      const saved = localStorage.getItem(key);
       if (saved) {
         const parsed = JSON.parse(saved);
         return {
@@ -140,20 +148,46 @@ export default function App() {
   const [aiInsightText, setAiInsightText] = useState<string | null>(null);
   const [isAiLoading, setIsAiLoading] = useState(false);
 
-  // Sync settings with Supabase Cloud
+  // Sync settings exclusivamente do usuário atual com Supabase Cloud (nunca mistura com outro cliente)
   useEffect(() => {
-    fetchSettingsFromSupabase().then((remoteSettings) => {
+    const email = userSession?.email;
+    if (!email) return;
+
+    const key = getSettingsKey(email);
+    try {
+      const localSaved = localStorage.getItem(key);
+      if (localSaved) {
+        const parsed = JSON.parse(localSaved);
+        setSettings({
+          ...DEFAULT_SETTINGS,
+          ...parsed,
+          weights: { ...DEFAULT_SETTINGS.weights, ...(parsed.weights || {}) },
+          thresholds: { ...DEFAULT_SETTINGS.thresholds, ...(parsed.thresholds || {}) },
+          webhook: { ...DEFAULT_SETTINGS.webhook, ...(parsed.webhook || {}) },
+        });
+      } else {
+        setSettings(DEFAULT_SETTINGS);
+      }
+    } catch {
+      setSettings(DEFAULT_SETTINGS);
+    }
+
+    fetchSettingsFromSupabase(email).then((remoteSettings) => {
       if (remoteSettings) {
-        setSettings((prev) => ({
-          ...prev,
+        const merged: AppSettings = {
+          ...DEFAULT_SETTINGS,
           ...remoteSettings,
-          weights: { ...prev.weights, ...(remoteSettings.weights || {}) },
-          thresholds: { ...prev.thresholds, ...(remoteSettings.thresholds || {}) },
-          webhook: { ...prev.webhook, ...(remoteSettings.webhook || {}) },
-        }));
+          weights: { ...DEFAULT_SETTINGS.weights, ...(remoteSettings.weights || {}) },
+          thresholds: { ...DEFAULT_SETTINGS.thresholds, ...(remoteSettings.thresholds || {}) },
+          webhook: { ...DEFAULT_SETTINGS.webhook, ...(remoteSettings.webhook || {}) },
+        };
+        setSettings(merged);
+        try {
+          localStorage.setItem(key, JSON.stringify(merged));
+        } catch { }
       }
     });
-  }, []);
+  }, [userSession?.email, getSettingsKey]);
 
   // Sync sound settings with audio manager
   useEffect(() => {
@@ -451,20 +485,20 @@ export default function App() {
     setSettings(newSettings);
     audioAlerts.setSoundEnabled(updated);
     try {
-      localStorage.setItem('clandex_app_settings', JSON.stringify(newSettings));
+      localStorage.setItem(getSettingsKey(userSession?.email), JSON.stringify(newSettings));
     } catch { }
-    saveSettingsToSupabase(newSettings);
-  }, [settings]);
+    saveSettingsToSupabase(newSettings, userSession?.email);
+  }, [settings, userSession?.email, getSettingsKey]);
 
   // Save Settings
   const handleSaveSettings = useCallback((newSettings: AppSettings) => {
     setSettings(newSettings);
     marketDataManager.setDemoMode(newSettings.activeMode === 'DEMO');
     try {
-      localStorage.setItem('clandex_app_settings', JSON.stringify(newSettings));
+      localStorage.setItem(getSettingsKey(userSession?.email), JSON.stringify(newSettings));
     } catch { }
-    saveSettingsToSupabase(newSettings);
-  }, []);
+    saveSettingsToSupabase(newSettings, userSession?.email);
+  }, [userSession?.email, getSettingsKey]);
 
   // Analysis Profile Selector (Conservadora, Moderada, Agressiva)
   const handleSelectAnalysisProfile = useCallback((profile: AnalysisProfile) => {
@@ -474,10 +508,10 @@ export default function App() {
     };
     setSettings(newSettings);
     try {
-      localStorage.setItem('clandex_app_settings', JSON.stringify(newSettings));
+      localStorage.setItem(getSettingsKey(userSession?.email), JSON.stringify(newSettings));
     } catch { }
-    saveSettingsToSupabase(newSettings);
-  }, [settings]);
+    saveSettingsToSupabase(newSettings, userSession?.email);
+  }, [settings, userSession?.email, getSettingsKey]);
 
   // Logout / Switch User Session
   const handleLogout = useCallback(() => {

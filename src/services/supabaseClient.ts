@@ -191,17 +191,23 @@ export async function clearSignalsFromSupabase(): Promise<void> {
   }
 }
 
+function getSettingsRowId(email?: string | null): string {
+  const clean = (email || '').trim().toLowerCase();
+  return clean ? `settings_${clean}` : 'default';
+}
+
 /**
- * Busca configurações do usuário no Supabase
+ * Busca configurações exclusivas do usuário no Supabase (isoladas por e-mail)
  */
-export async function fetchSettingsFromSupabase(): Promise<AppSettings | null> {
+export async function fetchSettingsFromSupabase(email?: string | null): Promise<AppSettings | null> {
   const sb = getSupabase();
   if (!sb) return null;
+  const rowId = getSettingsRowId(email);
   try {
     const { data, error } = await sb
       .from('app_settings')
       .select('*')
-      .eq('id', 'default')
+      .eq('id', rowId)
       .maybeSingle();
 
     if (error || !data) return null;
@@ -227,14 +233,15 @@ export async function fetchSettingsFromSupabase(): Promise<AppSettings | null> {
 }
 
 /**
- * Salva configurações do usuário no Supabase
+ * Salva configurações exclusivas do usuário no Supabase (isoladas por e-mail)
  */
-export async function saveSettingsToSupabase(settings: AppSettings): Promise<void> {
+export async function saveSettingsToSupabase(settings: AppSettings, email?: string | null): Promise<void> {
   const sb = getSupabase();
   if (!sb) return;
+  const rowId = getSettingsRowId(email);
   try {
     const row = {
-      id: 'default',
+      id: rowId,
       weights: {
         ...settings.weights,
         analysisProfile: settings.analysisProfile || 'MODERADA',
@@ -320,16 +327,21 @@ export interface UserProfileData {
 }
 
 /**
- * Busca perfil do usuário no Supabase (Memória da Voz 3D e Identidade)
+ * Busca perfil individual do usuário no Supabase (isolado por e-mail)
  */
 export async function fetchUserProfileFromSupabase(email = 'herisson.trader.jt5@gmail.com'): Promise<UserProfileData> {
   const sb = getSupabase();
+  const cleanEmail = (email || '').trim().toLowerCase() || 'herisson.trader.jt5@gmail.com';
+  const isAdm = cleanEmail === 'herisson.trader.jt5@gmail.com';
+  const defaultName = isAdm ? 'Herisson' : (cleanEmail.split('@')[0] || 'Trader');
+  const rowId = `user_profile_${cleanEmail}`;
+
   const defaultProfile: UserProfileData = {
-    id: 'user_profile_herisson',
-    name: 'Herisson',
-    email,
-    role: 'admin',
-    greetingPreference: 'Herisson',
+    id: rowId,
+    name: defaultName,
+    email: cleanEmail,
+    role: isAdm ? 'admin' : 'member',
+    greetingPreference: defaultName,
   };
 
   if (!sb) return defaultProfile;
@@ -338,16 +350,16 @@ export async function fetchUserProfileFromSupabase(email = 'herisson.trader.jt5@
     const { data } = await sb
       .from('app_settings')
       .select('*')
-      .eq('id', 'user_profile_herisson')
+      .eq('id', rowId)
       .maybeSingle();
 
     if (data && data.weights) {
       return {
         id: data.id,
-        name: data.weights.name || 'Herisson',
-        email: data.weights.email || email,
-        role: data.weights.role || 'admin',
-        greetingPreference: data.weights.greetingPreference || 'Herisson',
+        name: data.weights.name || defaultName,
+        email: data.weights.email || cleanEmail,
+        role: data.weights.role || (isAdm ? 'admin' : 'member'),
+        greetingPreference: data.weights.greetingPreference || defaultName,
       };
     }
   } catch (err) {
@@ -358,20 +370,25 @@ export async function fetchUserProfileFromSupabase(email = 'herisson.trader.jt5@
 }
 
 /**
- * Salva perfil do usuário no Supabase (Atualização do nome do trader para a Voz 3D)
+ * Salva perfil individual do usuário no Supabase (isolado por e-mail)
  */
 export async function saveUserProfileToSupabase(profile: Partial<UserProfileData>): Promise<void> {
   const sb = getSupabase();
   if (!sb) return;
 
+  const cleanEmail = (profile.email || 'herisson.trader.jt5@gmail.com').trim().toLowerCase();
+  const isAdm = cleanEmail === 'herisson.trader.jt5@gmail.com';
+  const defaultName = isAdm ? 'Herisson' : (cleanEmail.split('@')[0] || 'Trader');
+  const rowId = `user_profile_${cleanEmail}`;
+
   try {
     const row = {
-      id: 'user_profile_herisson',
+      id: rowId,
       weights: {
-        name: profile.name || 'Herisson',
-        email: profile.email || 'herisson.trader.jt5@gmail.com',
-        role: profile.role || 'admin',
-        greetingPreference: profile.greetingPreference || profile.name || 'Herisson',
+        name: profile.name || defaultName,
+        email: cleanEmail,
+        role: profile.role || (isAdm ? 'admin' : 'member'),
+        greetingPreference: profile.greetingPreference || profile.name || defaultName,
       },
       updated_at: new Date().toISOString(),
     };
